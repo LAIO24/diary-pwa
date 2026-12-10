@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <script>
+    (function () {
+      try {
+        var savedTheme = localStorage.getItem('dtd_theme') || 'paper';
+        if (savedTheme !== 'paper' && savedTheme !== 'night') savedTheme = 'paper';
+        document.documentElement.dataset.theme = savedTheme;
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute('content', savedTheme === 'night' ? '#121316' : '#faf6f0');
+      } catch (e) {}
+    })();
+  </script>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#faf6f0" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="雙軌隨興日記" />
+  <title>雙軌隨興日記 — 日間碎片 × 睡前總結</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" href="./icon.svg" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- 頂部固定導覽列 -->
+  <header class="top-header">
+    <div class="top-header-inner">
+      <div class="brand-area">
+        <img src="./icon.svg" alt="雙軌隨興日記 Logo" class="brand-logo" />
+        <div class="brand-text">
+          <div class="brand-title-row">
+            <h1 class="brand-title">雙軌隨興日記</h1>
+            <span id="mode-badge" class="mode-badge mode-setup">未連線</span>
+          </div>
+          <div class="brand-meta-row">
+            <span id="sync-status-text" class="meta-text">等待同步...</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button id="btn-sync-now" type="button" class="icon-btn" title="同步 Google 試算表資料" aria-label="同步資料">
+          <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="23 4 23 10 17 10"></polyline>
+            <polyline points="1 20 1 14 7 14"></polyline>
+            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+          </svg>
+        </button>
+        <button id="btn-theme-toggle" type="button" class="theme-toggle-btn" title="切換日間紙感／夜間深色主題" aria-label="切換主題">
+          ☀️ 紙感
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 主內容區 -->
+  <main class="app-main">
+    <!-- ==================== 分頁一：📖 今日日記 ==================== -->
+    <section id="view-today" class="tab-view active" aria-label="今日日記">
+      <!-- 未設定 GAS URL 時的引導卡片 -->
+      <div id="setup-guide-card" class="card guide-card hidden">
+        <div class="guide-card-head">
+          <div>
+            <h2 class="card-title">歡迎來到雙軌隨興日記</h2>
+            <p class="card-subtitle">尚未綁定 Google Apps Script 試算表網址，資料目前只保存在這台裝置的瀏覽器。</p>
+          </div>
+        </div>
+        <p class="guide-desc">
+          白天用底部輸入列隨手記下碎片與夢境，睡前用總結卡輕鬆收尾；沒有空白懲罰，想寫多少算多少。
+        </p>
+        <div class="guide-actions">
+          <button id="btn-guide-settings" type="button" class="btn btn-primary btn-sm">前往設定 GAS 網址</button>
+          <button id="btn-guide-demo" type="button" class="btn btn-secondary btn-sm">✨ 預覽展示假資料</button>
+        </div>
+      </div>
+
+      <!-- 頂部日期切換器 -->
+      <div class="date-nav-bar">
+        <button id="btn-date-prev" type="button" class="icon-btn" aria-label="前一天">
+          <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="15 18 9 12 15 6"></polyline>
+          </svg>
+        </button>
+
+        <div class="date-picker-shell">
+          <button id="btn-date-picker-trigger" type="button" class="date-pill-btn" title="點擊選擇日期">
+            <span id="date-display-text" class="date-main-text">----/--/--</span>
+            <span id="date-weekday-text" class="date-sub-text">今天</span>
+          </button>
+          <input id="today-date-input" type="date" class="sr-date-input" aria-label="選擇日記日期" />
+        </div>
+
+        <button id="btn-date-next" type="button" class="icon-btn" aria-label="後一天">
+          <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="9 18 15 12 9 6"></polyline>
+          </svg>
+        </button>
+
+        <button id="btn-jump-today" type="button" class="btn btn-ghost btn-sm hidden">回今天</button>
+      </div>
+
+      <!-- 上半部：睡前每日總結卡 (B 模式) -->
+      <article id="daily-summary-card" class="card summary-card">
+        <div class="card-header-row">
+          <div>
+            <h2 class="card-title">🌙 每日總結卡</h2>
+            <p class="card-subtitle">全數選填、零強迫留白，睡前五分鐘溫柔收尾</p>
+          </div>
+          <button id="btn-edit-summary" type="button" class="btn btn-secondary btn-sm">編輯總結</button>
+        </div>
+
+        <!-- 檢視模式：自動隱藏所有未填寫空白欄位 -->
+        <div id="daily-summary-view"></div>
+
+        <!-- 編輯模式：點擊「編輯總結」展開 -->
+        <form id="form-daily-summary" class="summary-form hidden" autocomplete="off">
+          <div class="form-group">
+            <label>心情溫度計（再點一次可取消）</label>
+            <div id="mood-picker" class="mood-picker-row" role="group" aria-label="心情溫度計">
+              <button type="button" class="mood-chip" data-mood="5">
+                <span class="mood-emoji">😄</span><span>開心</span>
+              </button>
+              <button type="button" class="mood-chip" data-mood="4">
+                <span class="mood-emoji">🙂</span><span>愉快</span>
+              </button>
+              <button type="button" class="mood-chip" data-mood="3">
+                <span class="mood-emoji">😐</span><span>平靜</span>
+              </button>
+              <button type="button" class="mood-chip" data-mood="2">
+                <span class="mood-emoji">😫</span><span>疲憊</span>
+              </button>
+              <button type="button" class="mood-chip" data-mood="1">
+                <span class="mood-emoji">😤</span><span>煩躁</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="sum-highlights">✨ 今日亮點 / 感恩小事</label>
+            <textarea id="sum-highlights" rows="2" class="input-control" placeholder="哪怕只是喝到一杯好喝的拿鐵、準時下班..."></textarea>
+          </div>
+
+          <div class="form-group">
+            <div class="label-action-row">
+              <label for="sum-events">📌 今日關鍵事件</label>
+              <button id="btn-import-moments-to-events" type="button" class="btn-inline-accent">✨ 從今日碎片帶入事件</button>
+            </div>
+            <textarea id="sum-events" rows="3" class="input-control" placeholder="今天發生了什麼值得留下一筆的事？"></textarea>
+          </div>
+
+          <div class="form-group">
+            <label for="sum-tomorrow-top1">🎯 明日 Top 1 待辦</label>
+            <input id="sum-tomorrow-top1" type="text" class="input-control" placeholder="明天最想先完成的一件小事" />
+          </div>
+
+          <!-- 可折疊深度與夢境區 -->
+          <div class="deep-collapse-wrap">
+            <button id="btn-toggle-deep-fields" type="button" class="deep-toggle-btn" aria-expanded="false">
+              <span>🌙 展開深度反思與夢境紀錄（選填）</span>
+              <span class="chevron">▾</span>
+            </button>
+
+            <div id="sum-deep-fields" class="deep-fields-body hidden">
+              <div class="form-group">
+                <label for="sum-dream">🌙 今日夢境</label>
+                <textarea id="sum-dream" rows="3" class="input-control" placeholder="早上從碎片同步的夢境會自動追加在這裡，也可直接補寫..."></textarea>
+              </div>
+              <div class="form-group">
+                <label for="sum-stressors">💭 情緒與壓力源</label>
+                <textarea id="sum-stressors" rows="2" class="input-control" placeholder="今天有什麼讓自己消耗能量或覺得卡住的事嗎？"></textarea>
+              </div>
+              <div class="form-group">
+                <label for="sum-ideas-quotes">💡 閃念與金句</label>
+                <textarea id="sum-ideas-quotes" rows="2" class="input-control" placeholder="靈光一閃的念頭、看到的一句話或書摘..."></textarea>
+              </div>
+              <div class="form-group" style="margin-bottom:0;">
+                <label for="sum-improvements">🌱 今日反思 / 改進點</label>
+                <textarea id="sum-improvements" rows="2" class="input-control" placeholder="如果重來一次，想怎麼照顧自己或調整步調？"></textarea>
+              </div>
+            </div>
+          </div>
+
+          <div class="form-footer-split">
+            <button id="btn-delete-summary" type="button" class="btn btn-danger btn-sm hidden">刪除本日總結</button>
+            <div class="form-footer-right">
+              <button id="btn-cancel-summary" type="button" class="btn btn-secondary btn-sm">取消</button>
+              <button id="btn-save-summary" type="submit" class="btn btn-primary btn-sm">儲存總結</button>
+            </div>
+          </div>
+        </form>
+      </article>
+
+      <!-- 下半部：日間碎片動態時間軸 (A 模式) -->
+      <section id="moments-section" class="moments-section" aria-label="日間碎片動態">
+        <div class="section-header-row">
+          <div class="section-title-group">
+            <h2 class="section-title">🫧 日間碎片動態</h2>
+            <span id="moments-count-badge" class="count-pill">0 則</span>
+          </div>
+          <button id="btn-toggle-moment-order" type="button" class="btn btn-ghost btn-xs">時間順序：新到舊</button>
+        </div>
+
+        <div id="moments-timeline" class="moments-timeline"></div>
+      </section>
+    </section>
+
+    <!-- ==================== 分頁二：📅 月曆與回憶搜尋 ==================== -->
+    <section id="view-calendar" class="tab-view" aria-label="月曆與回憶搜尋">
+      <article class="card section-block">
+        <div class="cal-header-row">
+          <div class="cal-nav-group">
+            <button id="btn-cal-prev" type="button" class="icon-btn icon-btn-sm" aria-label="上個月">‹</button>
+            <h2 id="cal-month-label" class="cal-month-title">2026年 12月</h2>
+            <button id="btn-cal-next" type="button" class="icon-btn icon-btn-sm" aria-label="下個月">›</button>
+          </div>
+          <button id="btn-cal-today" type="button" class="btn btn-ghost btn-xs">回到本月</button>
+        </div>
+
+        <div class="cal-weekdays" aria-hidden="true">
+          <span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span>
+        </div>
+        <div id="calendar-grid" class="cal-grid"></div>
+        <p class="cal-calm-hint">點擊有紀錄或空白日期，皆可直接跳轉翻閱與補記；空白的日子就安心留白。</p>
+      </article>
+
+      <article class="card section-block">
+        <div class="card-header-row" style="margin-bottom:10px;">
+          <div>
+            <h2 class="card-title">🔍 全庫回憶搜尋</h2>
+            <p class="card-subtitle">搜尋總結、碎片、夢境與 #標籤／#人名</p>
+          </div>
+        </div>
+
+        <div class="search-input-wrap">
+          <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="11" cy="11" r="8"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+          </svg>
+          <input id="search-input" type="search" class="search-input" placeholder="搜尋關鍵字、心情事件或人名（例如：咖啡、阿明）..." />
+          <button id="btn-clear-search" type="button" class="search-clear-btn hidden" aria-label="清除搜尋">✕</button>
+        </div>
+
+        <div id="search-filter-chips" class="pill-scroll-row" style="margin-top:10px;">
+          <button type="button" class="pill-btn active" data-search-filter="all">全部回憶</button>
+          <button type="button" class="pill-btn" data-search-filter="dream">🌙 只看夢境紀錄</button>
+          <button type="button" class="pill-btn" data-search-filter="highlights">✨ 只看今日亮點</button>
+        </div>
+
+        <div id="search-tag-pills" class="tag-cloud-row"></div>
+      </article>
+
+      <div id="search-results-list" class="search-results-list"></div>
+    </section>
+
+    <!-- ==================== 分頁三：✨ AI 週／月回顧 ==================== -->
+    <section id="view-review" class="tab-view" aria-label="AI 週月回顧">
+      <article class="card section-block">
+        <div class="card-header-row">
+          <div>
+            <h2 class="card-title">✨ AI 週／月回顧洞察</h2>
+            <p class="card-subtitle">彙整該期間的每日總結、碎片與夢境，由 Gemini 寫一封溫暖客觀的回顧信</p>
+          </div>
+        </div>
+
+        <div id="review-period-tabs" class="segmented-row" role="tablist" aria-label="選擇回顧週期">
+          <button type="button" class="seg-btn active" data-review-period="weekly">本週回顧（近 7 天）</button>
+          <button type="button" class="seg-btn" data-review-period="monthly">本月回顧</button>
+          <button type="button" class="seg-btn" data-review-period="custom">自訂區間</button>
+        </div>
+
+        <div id="review-month-wrap" class="form-group hidden" style="margin-top:12px;">
+          <label for="review-month-input">選擇回顧月份</label>
+          <input id="review-month-input" type="month" class="input-control" />
+        </div>
+
+        <div id="review-custom-wrap" class="form-grid-2 hidden" style="margin-top:12px;">
+          <div class="form-group" style="margin-bottom:0;">
+            <label for="review-start-date">起始日期</label>
+            <input id="review-start-date" type="date" class="input-control" />
+          </div>
+          <div class="form-group" style="margin-bottom:0;">
+            <label for="review-end-date">結束日期</label>
+            <input id="review-end-date" type="date" class="input-control" />
+          </div>
+        </div>
+
+        <div id="review-range-stats" class="review-stats-strip">載入區間紀錄統計中...</div>
+
+        <button id="btn-generate-ai-review" type="button" class="btn btn-primary btn-full">
+          ✨ 生成 AI 回顧洞察
+        </button>
+
+        <div id="review-gen-status" class="status-banner hidden" style="margin-top:10px;"></div>
+
+        <div id="review-draft-box" class="review-draft-box hidden">
+          <div class="review-draft-header">
+            <span id="review-draft-meta" class="badge badge-sage">草稿預覽</span>
+            <div class="review-draft-tools">
+              <button id="btn-copy-ai-draft" type="button" class="btn btn-ghost btn-xs">複製全文</button>
+              <button id="btn-discard-ai-draft" type="button" class="btn btn-ghost btn-xs">捨棄</button>
+            </div>
+          </div>
+          <div id="review-draft-content" class="ai-prose"></div>
+          <div class="review-draft-footer">
+            <button id="btn-save-ai-review" type="button" class="btn btn-primary btn-sm">💾 儲存這份回顧到試算表</button>
+          </div>
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="card-header-row">
+          <div>
+            <h2 class="card-title">📚 歷史回顧典藏</h2>
+            <p class="card-subtitle">同步保存於試算表「03_AI回顧報告」</p>
+          </div>
+        </div>
+        <div id="review-history-filter" class="pill-scroll-row" style="margin-bottom:12px;">
+          <button type="button" class="pill-btn active" data-history-type="all">全部報告</button>
+          <button type="button" class="pill-btn" data-history-type="weekly">週報</button>
+          <button type="button" class="pill-btn" data-history-type="monthly">月報</button>
+        </div>
+        <div id="ai-reviews-list" class="ai-reviews-list"></div>
+      </article>
+    </section>
+
+    <!-- ==================== 分頁四：⚙️ 設定與備份 ==================== -->
+    <section id="view-settings" class="tab-view" aria-label="設定與備份">
+      <article class="card section-block">
+        <div class="card-header-row">
+          <div>
+            <h2 class="card-title">☁️ Google 試算表連線 (GAS)</h2>
+            <p class="card-subtitle">網址僅儲存在此裝置的瀏覽器 `localStorage`，不會上傳任何第三方伺服器</p>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="input-gas-url">GAS Web App URL (`/exec`)</label>
+          <input id="input-gas-url" type="url" class="input-control" placeholder="https://script.google.com/macros/s/.../exec" />
+          <p class="form-hint">也支援透過 `?gas=您的網址` 開啟網頁，App 會自動記憶並清除網址列參數。</p>
+        </div>
+
+        <div class="settings-btn-row">
+          <button id="btn-save-gas-url" type="button" class="btn btn-primary btn-sm">儲存並同步</button>
+          <button id="btn-test-gas-sync" type="button" class="btn btn-secondary btn-sm">測試連線／立即同步</button>
+          <button id="btn-copy-gas-share-url" type="button" class="btn btn-secondary btn-sm">複製快速綁定連結</button>
+        </div>
+
+        <div class="settings-demo-row">
+          <button id="btn-enter-demo" type="button" class="btn btn-ghost btn-xs">✨ 預覽展示假資料</button>
+          <button id="btn-reset-demo" type="button" class="btn btn-ghost btn-xs">↺ 重置展示資料</button>
+        </div>
+
+        <div id="gas-status-banner" class="status-banner hidden" style="margin-top:10px;"></div>
+      </article>
+
+      <article class="card section-block">
+        <div class="card-header-row">
+          <div>
+            <h2 class="card-title">✨ Gemini AI 回顧金鑰設定</h2>
+            <p class="card-subtitle">用於第三分頁產生週報與月報（純瀏覽器直連 Google AI API）</p>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="input-gemini-key">Google AI Studio API Key</label>
+          <div class="input-with-btn">
+            <input id="input-gemini-key" type="password" class="input-control" placeholder="AIza..." autocomplete="off" />
+            <button id="btn-toggle-key-vis" type="button" class="btn btn-secondary btn-sm">顯示</button>
+          </div>
+          <p class="form-hint">
+            免費申請方式：前往 <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a> 登入 Google 帳號 → 點擊「Create API key」即可免費取得。
+          </p>
+        </div>
+
+        <div class="form-group">
+          <label for="select-gemini-model">預設 AI 模型</label>
+          <select id="select-gemini-model" class="input-control">
+            <option value="gemini-3.8-flash">gemini-3.8-flash（預設免費層主力）</option>
+            <option value="gemini-3.6-flash">gemini-3.6-flash</option>
+            <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite</option>
+            <option value="custom">自訂 Model ID...</option>
+          </select>
+        </div>
+
+        <div id="input-gemini-custom-model-wrap" class="form-group hidden">
+          <label for="input-gemini-custom-model">自訂 Gemini Model ID</label>
+          <input id="input-gemini-custom-model" type="text" class="input-control" placeholder="例如：gemini-2.5-flash" />
+        </div>
+
+        <button id="btn-save-ai-settings" type="button" class="btn btn-primary btn-sm">儲存 AI 設定</button>
+        <div id="ai-settings-banner" class="status-banner hidden" style="margin-top:10px;"></div>
+      </article>
+
+      <article class="card">
+        <div class="card-header-row">
+          <div>
+            <h2 class="card-title">📦 資料備份與本地快取</h2>
+            <p class="card-subtitle">可隨時將所有日記匯出為 JSON 留存，或還原至新裝置</p>
+          </div>
+        </div>
+
+        <div class="settings-btn-row">
+          <button id="btn-export-json" type="button" class="btn btn-secondary btn-sm">⬇️ 匯出完整 JSON 備份</button>
+          <button id="btn-import-json" type="button" class="btn btn-secondary btn-sm">⬆️ 匯入 JSON 還原</button>
+          <input id="input-import-json" type="file" accept="application/json,.json" class="hidden" />
+          <button id="btn-clear-cache" type="button" class="btn btn-ghost btn-sm">🧹 清除本地快取</button>
+        </div>
+      </article>
+    </section>
+  </main>
+
+  <!-- 底部常駐：零阻力快記輸入列（僅在「今日日記」分頁顯示） -->
+  <div id="quick-capture-bar" class="quick-capture-bar" aria-label="零阻力快記輸入列">
+    <div class="quick-capture-inner">
+      <div class="quick-meta-row">
+        <label class="quick-time-pill" title="修改記錄時間">
+          <span>🕒</span>
+          <input id="quick-time-input" type="time" class="quick-time-input" aria-label="碎片時間" />
+        </label>
+
+        <button id="btn-quick-dream" type="button" class="quick-chip-btn" aria-pressed="false" title="標記為早上夢境並同步至每日總結">
+          🌙 夢境
+        </button>
+
+        <button id="btn-quick-voice" type="button" class="quick-voice-btn" title="Web Speech API 中文語音快記">
+          🎙️ 語音快記
+        </button>
+
+        <span id="quick-dream-hint" class="quick-dream-hint hidden">將同步寫入總結卡夢境</span>
+      </div>
+
+      <div class="quick-input-row">
+        <textarea
+          id="quick-content-input"
+          rows="1"
+          class="quick-textarea"
+          placeholder="此刻想記下什麼？支援 #標籤 與 #人名..."
+        ></textarea>
+        <button id="btn-quick-submit" type="button" class="btn btn-primary quick-send-btn">記下來</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 底部 4 大分頁導覽列 -->
+  <nav class="bottom-nav" aria-label="主導覽列">
+    <button type="button" class="nav-item active" data-tab="today">
+      <span class="nav-emoji" aria-hidden="true">📖</span>
+      <span>今日日記</span>
+    </button>
+    <button type="button" class="nav-item" data-tab="calendar">
+      <span class="nav-emoji" aria-hidden="true">📅</span>
+      <span>月曆搜尋</span>
+    </button>
+    <button type="button" class="nav-item" data-tab="review">
+      <span class="nav-emoji" aria-hidden="true">✨</span>
+      <span>AI 回顧</span>
+    </button>
+    <button type="button" class="nav-item" data-tab="settings">
+      <span class="nav-emoji" aria-hidden="true">⚙️</span>
+      <span>設定備份</span>
+    </button>
+  </nav>
+
+  <!-- Modal：編輯碎片動態 -->
+  <div id="modal-edit-moment" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-edit-moment-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="modal-edit-moment-title" class="modal-title">編輯碎片動態</h3>
+        <button type="button" class="modal-close" data-close-modal="modal-edit-moment" aria-label="關閉">✕</button>
+      </div>
+      <form id="form-edit-moment" class="modal-body" autocomplete="off">
+        <input id="edit-moment-id" type="hidden" />
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label for="edit-moment-date">日期</label>
+            <input id="edit-moment-date" type="date" class="input-control" required />
+          </div>
+          <div class="form-group">
+            <label for="edit-moment-time">時間</label>
+            <input id="edit-moment-time" type="time" class="input-control" required />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="edit-moment-content">動態內容</label>
+          <textarea id="edit-moment-content" rows="4" class="input-control" required></textarea>
+        </div>
+
+        <div class="form-group">
+          <label for="edit-moment-tags">標籤（逗號分隔，若清空留空並存檔可由內文 # 萃取）</label>
+          <input id="edit-moment-tags" type="text" class="input-control" placeholder="例如：咖啡, 阿明, 靈感" />
+        </div>
+
+        <label class="inline-check-box" for="edit-moment-is-dream">
+          <input id="edit-moment-is-dream" type="checkbox" />
+          <span>🌙 標記為夢境紀錄</span>
+        </label>
+
+        <div class="form-footer-split" style="margin-top:14px;">
+          <button id="btn-delete-moment-modal" type="button" class="btn btn-danger btn-sm">刪除這則</button>
+          <div class="form-footer-right">
+            <button type="button" class="btn btn-secondary btn-sm" data-close-modal="modal-edit-moment">取消</button>
+            <button id="btn-save-moment-modal" type="submit" class="btn btn-primary btn-sm">儲存修改</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast 通知容器 -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script src="./app.js"></script>
+</body>
+</html>

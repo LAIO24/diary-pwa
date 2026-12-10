@@ -1,0 +1,19 @@
+{
+  "name": "雙軌隨興日記",
+  "short_name": "隨興日記",
+  "description": "整合白天零阻力碎片動態與睡前每日總結卡，支援紙感／夜間雙主題與 AI 週月回顧的 PWA 手帳。",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#faf6f0",
+  "theme_color": "#faf6f0",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
