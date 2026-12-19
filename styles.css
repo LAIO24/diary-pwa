@@ -1383,7 +1383,7 @@ textarea.input-control {
   color: var(--danger);
 }
 
-/* ==================== 底部 4 大分頁導覽列 ==================== */
+/* ==================== 底部 5 大分頁導覽列 ==================== */
 .bottom-nav {
   position: fixed;
   left: 0;
@@ -1397,7 +1397,7 @@ textarea.input-control {
   -webkit-backdrop-filter: blur(16px);
   border-top: 1px solid var(--border);
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
 }
 
 .nav-item {
@@ -1543,4 +1543,565 @@ body.has-quick-bar .toast-container {
     padding: 0 12px;
     font-size: 13px;
   }
+
+  .nav-item {
+    font-size: 10px;
+  }
+}
+
+/* ==================== 增量功能：附圖快記、動態縮圖、今日斷捨離連動 ==================== */
+.quick-photo-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(95, 127, 103, 0.32);
+  background: var(--accent-soft);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: all 0.15s ease;
+}
+
+.quick-photo-btn:hover {
+  border-color: var(--accent);
+}
+
+.quick-photo-btn.has-photo {
+  background: var(--accent);
+  color: #ffffff;
+  border-color: var(--accent);
+}
+
+.quick-photo-preview-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 7px;
+  padding: 6px 8px;
+  border-radius: 12px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+}
+
+.quick-photo-thumb-wrap {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+}
+
+.quick-photo-thumb {
+  width: 48px;
+  height: 48px;
+  object-fit: cover;
+  border-radius: 9px;
+  display: block;
+  border: 1px solid var(--border);
+}
+
+.quick-photo-remove-btn {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1px solid var(--bg-card);
+  background: var(--danger);
+  color: #ffffff;
+  font-size: 13px;
+  line-height: 1;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
+}
+
+.quick-photo-meta {
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.moment-photo-wrap {
+  margin-top: 9px;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  max-width: 100%;
+}
+
+.moment-photo-thumb {
+  display: block;
+  width: 100%;
+  max-height: 260px;
+  object-fit: cover;
+  cursor: zoom-in;
+  transition: transform 0.22s ease;
+}
+
+.moment-photo-thumb:hover {
+  transform: scale(1.015);
+}
+
+/* 表單內照片選擇區 */
+.form-photo-box {
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  border: 1px dashed var(--border-strong);
+  background: var(--bg-input);
+}
+
+.form-photo-preview-wrap {
+  position: relative;
+  margin-bottom: 10px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+}
+
+.form-photo-preview {
+  display: block;
+  width: 100%;
+  max-height: 220px;
+  object-fit: cover;
+}
+
+.form-photo-remove-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24);
+}
+
+.form-photo-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.form-photo-meta {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* 今日日記自動連動：輕量斷捨離小卡片 */
+.today-declutter-section {
+  margin-bottom: 18px;
+}
+
+.today-declutter-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.today-declutter-card {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  box-shadow: var(--shadow-card);
+  cursor: pointer;
+  transition: border-color 0.15s ease, transform 0.12s ease;
+}
+
+.today-declutter-card:hover {
+  border-color: var(--caramel);
+}
+
+.today-declutter-card:active {
+  transform: scale(0.99);
+}
+
+.today-declutter-thumb-box {
+  width: 48px;
+  height: 48px;
+  border-radius: 10px;
+  overflow: hidden;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border);
+  font-size: 22px;
+}
+
+.today-declutter-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.today-declutter-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.today-declutter-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.today-declutter-name {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.today-declutter-thought {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.today-declutter-arrow {
+  font-size: 16px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+/* ==================== 分頁三：📦 斷捨離相簿 ==================== */
+.declutter-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.declutter-kpi-card {
+  padding: 11px 10px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  text-align: center;
+}
+
+.declutter-kpi-card.is-recovered {
+  background: var(--accent-soft);
+  border-color: rgba(95, 127, 103, 0.28);
+}
+
+.declutter-kpi-label {
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin-bottom: 3px;
+}
+
+.declutter-kpi-value {
+  display: block;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.declutter-kpi-card.is-recovered .declutter-kpi-value {
+  color: var(--accent);
+}
+
+.declutter-subfilters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.input-sm {
+  padding: 7px 10px;
+  font-size: 13px;
+}
+
+.declutter-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (min-width: 560px) {
+  .declutter-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+  }
+}
+
+.declutter-grid .empty-state {
+  grid-column: 1 / -1;
+}
+
+.declutter-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  box-shadow: var(--shadow-card);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  padding: 0;
+  transition: transform 0.14s ease, border-color 0.15s ease;
+}
+
+.declutter-card:hover {
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+
+.declutter-card-media {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  overflow: hidden;
+  background: var(--bg-subtle);
+}
+
+.declutter-card-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.declutter-placeholder {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.declutter-placeholder-emoji {
+  font-size: 36px;
+  line-height: 1.1;
+}
+
+.declutter-placeholder-cat {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+/* 溫潤低飽和分類底色（兼顧日間紙感與夜間深色） */
+.cat-tint-clothes { background: rgba(201, 123, 75, 0.15); }
+.cat-tint-books { background: rgba(95, 127, 103, 0.16); }
+.cat-tint-tech { background: rgba(109, 102, 153, 0.16); }
+.cat-tint-souvenir { background: rgba(184, 114, 124, 0.15); }
+.cat-tint-living { background: rgba(138, 130, 110, 0.16); }
+.cat-tint-other { background: var(--bg-subtle); }
+
+.declutter-disposal-tag {
+  position: absolute;
+  top: 7px;
+  left: 7px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  background: rgba(255, 253, 249, 0.88);
+  color: var(--text-primary);
+  border: 1px solid rgba(61, 53, 46, 0.12);
+}
+
+:root[data-theme="night"] .declutter-disposal-tag {
+  background: rgba(24, 26, 31, 0.86);
+  color: #e6e2dc;
+  border-color: rgba(230, 226, 220, 0.16);
+}
+
+.declutter-disposal-tag.is-sold {
+  background: rgba(95, 127, 103, 0.92);
+  color: #ffffff;
+  border-color: transparent;
+}
+
+.declutter-disposal-tag.is-donate {
+  background: rgba(109, 102, 153, 0.9);
+  color: #ffffff;
+  border-color: transparent;
+}
+
+.declutter-disposal-tag.is-gift {
+  background: rgba(201, 123, 75, 0.92);
+  color: #ffffff;
+  border-color: transparent;
+}
+
+.declutter-price-tag {
+  position: absolute;
+  bottom: 7px;
+  right: 7px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: rgba(34, 48, 38, 0.84);
+  color: #eef7f0;
+  font-variant-numeric: tabular-nums;
+}
+
+.declutter-card-body {
+  padding: 9px 10px 10px;
+}
+
+.declutter-card-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.declutter-card-meta {
+  margin-top: 3px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 斷捨離詳情 Modal */
+.declutter-detail-media {
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  margin-bottom: 12px;
+  background: var(--bg-subtle);
+}
+
+.declutter-detail-img {
+  width: 100%;
+  max-height: 300px;
+  object-fit: cover;
+  display: block;
+  cursor: zoom-in;
+}
+
+.declutter-detail-placeholder {
+  height: 150px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.declutter-detail-title {
+  margin: 0 0 8px;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.declutter-detail-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.declutter-detail-thought {
+  padding: 12px 13px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  border-left: 3px solid var(--caramel);
+  font-size: 14px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--text-primary);
+}
+
+/* ==================== Lightbox 全螢幕放大檢視 ==================== */
+.lightbox-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  background: rgba(12, 12, 14, 0.92);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.lightbox-close {
+  position: fixed;
+  top: max(14px, env(safe-area-inset-top));
+  right: 16px;
+  z-index: 125;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(30, 30, 34, 0.72);
+  color: #ffffff;
+  font-size: 18px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.lightbox-inner {
+  max-width: 94vw;
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.lightbox-img {
+  max-width: 92vw;
+  max-height: 80vh;
+  border-radius: 12px;
+  object-fit: contain;
+  box-shadow: 0 14px 48px rgba(0, 0, 0, 0.5);
+}
+
+.lightbox-caption {
+  margin: 0;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.86);
+  text-align: center;
+  max-width: 82vw;
+  word-break: break-word;
 }

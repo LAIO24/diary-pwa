@@ -36,6 +36,22 @@ const MOOD_META = {
   '1': { emoji: '😤', label: '煩躁' },
 };
 
+const DECLUTTER_CATEGORIES = {
+  '衣物': { emoji: '👕', tintClass: 'cat-tint-clothes' },
+  '書籍': { emoji: '📚', tintClass: 'cat-tint-books' },
+  '3C': { emoji: '💻', tintClass: 'cat-tint-tech' },
+  '紀念品': { emoji: '🎁', tintClass: 'cat-tint-souvenir' },
+  '生活雜物': { emoji: '🧺', tintClass: 'cat-tint-living' },
+  '其他': { emoji: '📦', tintClass: 'cat-tint-other' },
+};
+
+const DECLUTTER_DISPOSALS = {
+  '丟棄': { tagClass: '', badgeClass: 'badge-neutral' },
+  '捐贈': { tagClass: 'is-donate', badgeClass: 'badge-dream' },
+  '送人': { tagClass: 'is-gift', badgeClass: 'badge-caramel' },
+  '二手賣出': { tagClass: 'is-sold', badgeClass: 'badge-sage' },
+};
+
 const state = {
   activeTab: 'today',
   selectedDate: formatDateToday(),
@@ -45,6 +61,8 @@ const state = {
   momentOrder: localStorage.getItem(STORAGE_KEYS.MOMENT_ORDER) || 'desc', // 'desc' | 'asc'
   quickIsDream: false,
   quickTimeDirty: false,
+  quickPhoto: null, // { dataUrl, approxKB }
+  editMomentPhoto: { currentUrl: '', newBase64: '', removePhoto: false },
 
   // 月曆與搜尋狀態
   calendarYear: new Date().getFullYear(),
@@ -52,6 +70,14 @@ const state = {
   searchQuery: '',
   searchFilter: 'all', // 'all' | 'dream' | 'highlights'
   searchTag: '',
+
+  // 斷捨離相簿狀態
+  declutterQuery: '',
+  declutterCategory: 'all',
+  declutterDisposal: 'all',
+  declutterYm: 'all', // 'all' | 'year:YYYY' | 'YYYY-MM'
+  activeDeclutterDetailId: '',
+  declutterFormPhoto: { currentUrl: '', newBase64: '', removePhoto: false },
 
   // AI 回顧狀態
   reviewPeriodType: 'weekly', // 'weekly' | 'monthly' | 'custom'
@@ -67,6 +93,7 @@ const state = {
     dailySummaries: [],
     moments: [],
     aiReviews: [],
+    declutters: [],
     syncedAt: '',
   },
   isSyncing: false,
@@ -256,8 +283,60 @@ function createInitialDemoDB() {
         createdAt: `${today} 21:45:00`,
       },
     ],
+    declutters: [
+      {
+        itemId: 'D-DEMO-001',
+        date: today,
+        itemName: '穿了四年的米白色帆布托特包',
+        category: '生活雜物',
+        disposal: '捐贈',
+        recoveredAmount: 0,
+        thought: '陪我通勤和旅行好久，雖然背帶起毛球了但洗得很乾淨，捐給社區二手市集希望繼續被好好使用。',
+        photoUrl: '',
+        photoFileId: '',
+        createdAt: `${today} 19:20:00`,
+        updatedAt: `${today} 19:20:00`,
+      },
+      {
+        itemId: 'D-DEMO-002',
+        date: d1,
+        itemName: '少用的藍牙降噪耳機',
+        category: '3C',
+        disposal: '二手賣出',
+        recoveredAmount: 1850,
+        thought: '換了輕便耳機後就一直放在抽屜，轉手給更需要它的大學生，也幫書桌騰出了空間。',
+        photoUrl: '',
+        photoFileId: '',
+        createdAt: `${d1} 20:10:00`,
+        updatedAt: `${d1} 20:10:00`,
+      },
+      {
+        itemId: 'D-DEMO-003',
+        date: d2,
+        itemName: '讀完不再重翻的舊小說 3 本',
+        category: '書籍',
+        disposal: '送人',
+        recoveredAmount: 0,
+        thought: '書架終於可以呼吸了，送給剛好喜歡這位作家的同事，讓好故事繼續流動。',
+        photoUrl: '',
+        photoFileId: '',
+        createdAt: `${d2} 17:40:00`,
+        updatedAt: `${d2} 17:40:00`,
+      },
+    ],
     syncedAt: `${today} 21:45:00`,
   };
+}
+
+function safeLocalStorageSet(key, value) {
+  try {
+    localStorage.setItem(key, value);
+  } catch (err) {
+    if (err && (err.name === 'QuotaExceededError' || err.code === 22)) {
+      throw new Error('本地瀏覽器儲存空間已滿，請先綁定 Google 試算表將照片存至 Google Drive');
+    }
+    throw err;
+  }
 }
 
 function getDemoDB() {
@@ -266,18 +345,20 @@ function getDemoDB() {
     try {
       const parsed = JSON.parse(raw);
       if (parsed && Array.isArray(parsed.dailySummaries) && Array.isArray(parsed.moments)) {
+        if (!Array.isArray(parsed.aiReviews)) parsed.aiReviews = [];
+        if (!Array.isArray(parsed.declutters)) parsed.declutters = [];
         return parsed;
       }
     } catch (_) { /* ignore */ }
   }
   const fresh = createInitialDemoDB();
-  localStorage.setItem(STORAGE_KEYS.DEMO_DB, JSON.stringify(fresh));
+  safeLocalStorageSet(STORAGE_KEYS.DEMO_DB, JSON.stringify(fresh));
   return fresh;
 }
 
 function saveDemoDB(db) {
   db.syncedAt = formatDateTimeNow();
-  localStorage.setItem(STORAGE_KEYS.DEMO_DB, JSON.stringify(db));
+  safeLocalStorageSet(STORAGE_KEYS.DEMO_DB, JSON.stringify(db));
 }
 
 function handleDemoPost(payload) {
@@ -306,27 +387,33 @@ function handleDemoPost(payload) {
     const dateStr = normalizeDateStr(payload.date);
     db.dailySummaries = db.dailySummaries.filter((s) => normalizeDateStr(s.date) !== dateStr);
   } else if (action === 'saveMoment') {
+    const entryId = String(payload.entryId || '').trim();
+    const existingIdx = entryId ? db.moments.findIndex((m) => m.entryId === entryId) : -1;
+    const existing = existingIdx !== -1 ? db.moments[existingIdx] : null;
+    const hasNewPhoto = Boolean(payload.photoBase64);
+    const removePhoto = Boolean(payload.removePhoto);
+    const existingPhotoUrl = existing && !removePhoto ? String(existing.photoUrl || '') : '';
     const content = String(payload.content || '').trim();
-    if (!content) throw new Error('動態內容不可為空');
+    if (!content && !hasNewPhoto && !existingPhotoUrl) throw new Error('動態內容不可為空');
     const dateStr = normalizeDateStr(payload.date) || formatDateToday();
     const timeStr = normalizeTimeStr(payload.time) || formatTimeNow();
     const tagsStr = payload.tags !== undefined ? normalizeTags(payload.tags) : extractHashtags(content);
     const isDream = Boolean(payload.isDream);
-    const entryId = String(payload.entryId || '').trim();
+    const nextPhotoUrl = hasNewPhoto ? payload.photoBase64 : (removePhoto ? '' : existingPhotoUrl);
+    const nextPhotoFileId = hasNewPhoto ? `DEMO-IMG-${Date.now()}` : (removePhoto ? '' : (existing ? (existing.photoFileId || '') : ''));
 
-    if (entryId) {
-      const idx = db.moments.findIndex((m) => m.entryId === entryId);
-      if (idx !== -1) {
-        db.moments[idx] = {
-          ...db.moments[idx],
-          date: dateStr,
-          time: timeStr,
-          content,
-          tags: tagsStr,
-          isDream,
-          updatedAt: nowStr,
-        };
-      }
+    if (existing) {
+      db.moments[existingIdx] = {
+        ...existing,
+        date: dateStr,
+        time: timeStr,
+        content,
+        tags: tagsStr,
+        isDream,
+        photoUrl: nextPhotoUrl,
+        photoFileId: nextPhotoFileId,
+        updatedAt: nowStr,
+      };
     } else {
       db.moments.unshift({
         entryId: `M-DEMO-${Date.now().toString().slice(-6)}`,
@@ -335,12 +422,14 @@ function handleDemoPost(payload) {
         content,
         tags: tagsStr,
         isDream,
+        photoUrl: nextPhotoUrl,
+        photoFileId: nextPhotoFileId,
         createdAt: nowStr,
         updatedAt: nowStr,
       });
     }
 
-    if (isDream && payload.syncDreamToSummary) {
+    if (isDream && payload.syncDreamToSummary && content) {
       const dreamLine = `[${timeStr}] ${content}`;
       const sumIdx = db.dailySummaries.findIndex((s) => normalizeDateStr(s.date) === dateStr);
       if (sumIdx !== -1) {
@@ -380,6 +469,54 @@ function handleDemoPost(payload) {
   } else if (action === 'deleteAiReview') {
     const reviewId = String(payload.reviewId || '').trim();
     db.aiReviews = db.aiReviews.filter((r) => r.reviewId !== reviewId);
+  } else if (action === 'saveDeclutter') {
+    if (!Array.isArray(db.declutters)) db.declutters = [];
+    const itemName = String(payload.itemName || '').trim();
+    if (!itemName) throw new Error('物品名稱不可為空');
+    const dateStr = normalizeDateStr(payload.date) || formatDateToday();
+    const category = String(payload.category || '其他').trim() || '其他';
+    const disposal = String(payload.disposal || '丟棄').trim() || '丟棄';
+    const recoveredAmount = disposal === '二手賣出' ? Math.max(0, Number(payload.recoveredAmount) || 0) : 0;
+    const thought = String(payload.thought || '').trim();
+    const itemId = String(payload.itemId || '').trim();
+    const existingIdx = itemId ? db.declutters.findIndex((d) => d.itemId === itemId) : -1;
+    const existing = existingIdx !== -1 ? db.declutters[existingIdx] : null;
+    const hasNewPhoto = Boolean(payload.photoBase64);
+    const removePhoto = Boolean(payload.removePhoto);
+    const nextPhotoUrl = hasNewPhoto ? payload.photoBase64 : (removePhoto ? '' : (existing ? (existing.photoUrl || '') : ''));
+    const nextPhotoFileId = hasNewPhoto ? `DEMO-DIMG-${Date.now()}` : (removePhoto ? '' : (existing ? (existing.photoFileId || '') : ''));
+
+    if (existing) {
+      db.declutters[existingIdx] = {
+        ...existing,
+        date: dateStr,
+        itemName,
+        category,
+        disposal,
+        recoveredAmount,
+        thought,
+        photoUrl: nextPhotoUrl,
+        photoFileId: nextPhotoFileId,
+        updatedAt: nowStr,
+      };
+    } else {
+      db.declutters.unshift({
+        itemId: `D-DEMO-${Date.now().toString().slice(-6)}`,
+        date: dateStr,
+        itemName,
+        category,
+        disposal,
+        recoveredAmount,
+        thought,
+        photoUrl: nextPhotoUrl,
+        photoFileId: nextPhotoFileId,
+        createdAt: nowStr,
+        updatedAt: nowStr,
+      });
+    }
+  } else if (action === 'deleteDeclutter') {
+    const itemId = String(payload.itemId || '').trim();
+    db.declutters = (db.declutters || []).filter((d) => d.itemId !== itemId);
   }
 
   saveDemoDB(db);
@@ -427,7 +564,8 @@ async function apiPost(payload) {
  * 尚未綁定 GAS 網址（也未開展示模式）時，仍可直接在本地暫存與匯出 JSON
  */
 function handleLocalOfflinePost(payload) {
-  const cached = loadCachedDataObj() || { dailySummaries: [], moments: [], aiReviews: [], syncedAt: '' };
+  const cached = loadCachedDataObj() || { dailySummaries: [], moments: [], aiReviews: [], declutters: [], syncedAt: '' };
+  if (!Array.isArray(cached.declutters)) cached.declutters = [];
   const action = String(payload.action || '').trim();
   const nowStr = formatDateTimeNow();
 
@@ -448,19 +586,33 @@ function handleLocalOfflinePost(payload) {
     const dateStr = normalizeDateStr(payload.date);
     cached.dailySummaries = cached.dailySummaries.filter((s) => normalizeDateStr(s.date) !== dateStr);
   } else if (action === 'saveMoment') {
+    const entryId = String(payload.entryId || '').trim();
+    const existingIdx = entryId ? cached.moments.findIndex((m) => m.entryId === entryId) : -1;
+    const existing = existingIdx !== -1 ? cached.moments[existingIdx] : null;
+    const hasNewPhoto = Boolean(payload.photoBase64);
+    const removePhoto = Boolean(payload.removePhoto);
+    const existingPhotoUrl = existing && !removePhoto ? String(existing.photoUrl || '') : '';
     const content = String(payload.content || '').trim();
-    if (!content) throw new Error('動態內容不可為空');
+    if (!content && !hasNewPhoto && !existingPhotoUrl) throw new Error('動態內容不可為空');
     const dateStr = normalizeDateStr(payload.date) || formatDateToday();
     const timeStr = normalizeTimeStr(payload.time) || formatTimeNow();
     const tagsStr = payload.tags !== undefined ? normalizeTags(payload.tags) : extractHashtags(content);
     const isDream = Boolean(payload.isDream);
-    const entryId = String(payload.entryId || '').trim();
+    const nextPhotoUrl = hasNewPhoto ? payload.photoBase64 : (removePhoto ? '' : existingPhotoUrl);
+    const nextPhotoFileId = hasNewPhoto ? `LOCAL-IMG-${Date.now()}` : (removePhoto ? '' : (existing ? (existing.photoFileId || '') : ''));
 
-    if (entryId) {
-      const idx = cached.moments.findIndex((m) => m.entryId === entryId);
-      if (idx !== -1) {
-        cached.moments[idx] = { ...cached.moments[idx], date: dateStr, time: timeStr, content, tags: tagsStr, isDream, updatedAt: nowStr };
-      }
+    if (existing) {
+      cached.moments[existingIdx] = {
+        ...existing,
+        date: dateStr,
+        time: timeStr,
+        content,
+        tags: tagsStr,
+        isDream,
+        photoUrl: nextPhotoUrl,
+        photoFileId: nextPhotoFileId,
+        updatedAt: nowStr,
+      };
     } else {
       cached.moments.unshift({
         entryId: `M-LOCAL-${Date.now().toString().slice(-6)}`,
@@ -469,11 +621,13 @@ function handleLocalOfflinePost(payload) {
         content,
         tags: tagsStr,
         isDream,
+        photoUrl: nextPhotoUrl,
+        photoFileId: nextPhotoFileId,
         createdAt: nowStr,
         updatedAt: nowStr,
       });
     }
-    if (isDream && payload.syncDreamToSummary) {
+    if (isDream && payload.syncDreamToSummary && content) {
       const dreamLine = `[${timeStr}] ${content}`;
       const sumIdx = cached.dailySummaries.findIndex((s) => normalizeDateStr(s.date) === dateStr);
       if (sumIdx !== -1) {
@@ -503,10 +657,56 @@ function handleLocalOfflinePost(payload) {
     });
   } else if (action === 'deleteAiReview') {
     cached.aiReviews = cached.aiReviews.filter((r) => r.reviewId !== String(payload.reviewId || '').trim());
+  } else if (action === 'saveDeclutter') {
+    const itemName = String(payload.itemName || '').trim();
+    if (!itemName) throw new Error('物品名稱不可為空');
+    const dateStr = normalizeDateStr(payload.date) || formatDateToday();
+    const category = String(payload.category || '其他').trim() || '其他';
+    const disposal = String(payload.disposal || '丟棄').trim() || '丟棄';
+    const recoveredAmount = disposal === '二手賣出' ? Math.max(0, Number(payload.recoveredAmount) || 0) : 0;
+    const thought = String(payload.thought || '').trim();
+    const itemId = String(payload.itemId || '').trim();
+    const existingIdx = itemId ? cached.declutters.findIndex((d) => d.itemId === itemId) : -1;
+    const existing = existingIdx !== -1 ? cached.declutters[existingIdx] : null;
+    const hasNewPhoto = Boolean(payload.photoBase64);
+    const removePhoto = Boolean(payload.removePhoto);
+    const nextPhotoUrl = hasNewPhoto ? payload.photoBase64 : (removePhoto ? '' : (existing ? (existing.photoUrl || '') : ''));
+    const nextPhotoFileId = hasNewPhoto ? `LOCAL-DIMG-${Date.now()}` : (removePhoto ? '' : (existing ? (existing.photoFileId || '') : ''));
+
+    if (existing) {
+      cached.declutters[existingIdx] = {
+        ...existing,
+        date: dateStr,
+        itemName,
+        category,
+        disposal,
+        recoveredAmount,
+        thought,
+        photoUrl: nextPhotoUrl,
+        photoFileId: nextPhotoFileId,
+        updatedAt: nowStr,
+      };
+    } else {
+      cached.declutters.unshift({
+        itemId: `D-LOCAL-${Date.now().toString().slice(-6)}`,
+        date: dateStr,
+        itemName,
+        category,
+        disposal,
+        recoveredAmount,
+        thought,
+        photoUrl: nextPhotoUrl,
+        photoFileId: nextPhotoFileId,
+        createdAt: nowStr,
+        updatedAt: nowStr,
+      });
+    }
+  } else if (action === 'deleteDeclutter') {
+    cached.declutters = cached.declutters.filter((d) => d.itemId !== String(payload.itemId || '').trim());
   }
 
   cached.syncedAt = `本地暫存 ${nowStr.slice(11, 16)}`;
-  localStorage.setItem(STORAGE_KEYS.CACHE_DATA, JSON.stringify(cached));
+  safeLocalStorageSet(STORAGE_KEYS.CACHE_DATA, JSON.stringify(cached));
   state.data = cached;
   return { ok: true, mode: 'local', syncedAt: cached.syncedAt };
 }
@@ -521,6 +721,7 @@ function loadCachedDataObj() {
         dailySummaries: parsed.dailySummaries || [],
         moments: parsed.moments || [],
         aiReviews: parsed.aiReviews || [],
+        declutters: parsed.declutters || [],
         syncedAt: parsed.syncedAt || '',
       };
     }
@@ -538,11 +739,12 @@ async function loadAllDataSWR(forceNetwork = true) {
         dailySummaries: db.dailySummaries || [],
         moments: db.moments || [],
         aiReviews: db.aiReviews || [],
+        declutters: db.declutters || [],
         syncedAt: db.syncedAt || '展示模式',
       };
     } else {
       const localObj = loadCachedDataObj();
-      state.data = localObj || { dailySummaries: [], moments: [], aiReviews: [], syncedAt: '' };
+      state.data = localObj || { dailySummaries: [], moments: [], aiReviews: [], declutters: [], syncedAt: '' };
     }
     updateHeaderConnectionMeta();
     renderAllViews();
@@ -570,10 +772,11 @@ async function loadAllDataSWR(forceNetwork = true) {
       dailySummaries: res.dailySummaries || [],
       moments: res.moments || [],
       aiReviews: res.aiReviews || [],
+      declutters: res.declutters || [],
       syncedAt: res.syncedAt || formatDateTimeNow(),
     };
     state.data = freshData;
-    localStorage.setItem(STORAGE_KEYS.CACHE_DATA, JSON.stringify(freshData));
+    safeLocalStorageSet(STORAGE_KEYS.CACHE_DATA, JSON.stringify(freshData));
     updateHeaderConnectionMeta(false);
     renderAllViews();
   } catch (err) {
@@ -637,6 +840,28 @@ function getMomentsByDate(dateStr, order = state.momentOrder) {
   });
 }
 
+function getDecluttersByDate(dateStr) {
+  const target = normalizeDateStr(dateStr);
+  return (state.data.declutters || [])
+    .filter((d) => normalizeDateStr(d.date) === target)
+    .slice()
+    .sort((a, b) => {
+      const ca = String(a.createdAt || '');
+      const cb = String(b.createdAt || '');
+      return cb > ca ? 1 : (cb < ca ? -1 : 0);
+    });
+}
+
+function getDeclutterCatMeta(category) {
+  const key = String(category || '其他').trim() || '其他';
+  return DECLUTTER_CATEGORIES[key] || DECLUTTER_CATEGORIES['其他'];
+}
+
+function getDeclutterDisposalMeta(disposal) {
+  const key = String(disposal || '丟棄').trim() || '丟棄';
+  return DECLUTTER_DISPOSALS[key] || DECLUTTER_DISPOSALS['丟棄'];
+}
+
 function getAllCollectedTags() {
   const counts = {};
   (state.data.moments || []).forEach((m) => {
@@ -666,6 +891,7 @@ function getAllCollectedTags() {
 function renderAllViews() {
   renderTodayView();
   renderCalendarAndSearchView();
+  renderDeclutterView();
   renderAiReviewView();
   renderSettingsView();
 }
@@ -685,6 +911,7 @@ function switchTab(tabName) {
 
   if (tabName === 'today') renderTodayView();
   else if (tabName === 'calendar') renderCalendarAndSearchView();
+  else if (tabName === 'declutter') renderDeclutterView();
   else if (tabName === 'review') renderAiReviewView();
   else if (tabName === 'settings') renderSettingsView();
 }
@@ -707,7 +934,57 @@ function renderTodayView() {
   }
 
   renderDailySummaryCard();
+  renderTodayDeclutterSection();
   renderMomentsTimeline();
+}
+
+function renderTodayDeclutterSection() {
+  const sectionEl = document.getElementById('today-declutter-section');
+  if (!sectionEl) return;
+  const items = getDecluttersByDate(state.selectedDate);
+  if (items.length === 0) {
+    sectionEl.classList.add('hidden');
+    sectionEl.innerHTML = '';
+    return;
+  }
+
+  sectionEl.classList.remove('hidden');
+  const cardsHtml = items.map((d) => {
+    const catMeta = getDeclutterCatMeta(d.category);
+    const dispMeta = getDeclutterDisposalMeta(d.disposal);
+    const photoUrl = String(d.photoUrl || '').trim();
+    const amount = Number(d.recoveredAmount) || 0;
+    const thumbHtml = photoUrl
+      ? `<img src="${escapeHtml(photoUrl)}" class="today-declutter-thumb" referrerpolicy="no-referrer" alt="${escapeHtml(d.itemName || '斷捨離物品')}" />`
+      : `<span>${catMeta.emoji}</span>`;
+    const thoughtLine = String(d.thought || '').trim();
+    return `
+      <button type="button" class="today-declutter-card" data-open-declutter="${escapeHtml(d.itemId)}">
+        <div class="today-declutter-thumb-box ${photoUrl ? '' : catMeta.tintClass}">
+          ${thumbHtml}
+        </div>
+        <div class="today-declutter-body">
+          <div class="today-declutter-head">
+            <span class="today-declutter-name">${escapeHtml(d.itemName || '未命名物品')}</span>
+            <span class="badge ${dispMeta.badgeClass}">${escapeHtml(d.disposal || '丟棄')}</span>
+            ${d.disposal === '二手賣出' && amount > 0 ? `<span class="badge badge-sage">+$${amount.toLocaleString()}</span>` : ''}
+          </div>
+          ${thoughtLine ? `<div class="today-declutter-thought">${escapeHtml(thoughtLine)}</div>` : ''}
+        </div>
+        <span class="today-declutter-arrow" aria-hidden="true">›</span>
+      </button>
+    `;
+  }).join('');
+
+  sectionEl.innerHTML = `
+    <div class="section-header-row">
+      <div class="section-title-group">
+        <h2 class="section-title">📦 今日斷捨離</h2>
+        <span class="count-pill">${items.length} 件</span>
+      </div>
+    </div>
+    <div class="today-declutter-list">${cardsHtml}</div>
+  `;
 }
 
 function renderDailySummaryCard() {
@@ -835,6 +1112,9 @@ function renderMomentsTimeline() {
     .map((m) => {
       const isDream = isTruthyFlag(m.isDream);
       const tags = splitTagList(m.tags);
+      const photoUrl = String(m.photoUrl || '').trim();
+      const contentStr = String(m.content || '').trim();
+      const caption = contentStr ? truncateText(contentStr, 60) : `${normalizeDateStr(m.date)} ${normalizeTimeStr(m.time)} 碎片照片`;
       return `
         <article class="moment-card ${isDream ? 'is-dream' : ''}">
           <div class="moment-head">
@@ -847,7 +1127,14 @@ function renderMomentsTimeline() {
               <button type="button" class="btn btn-ghost btn-xs" data-delete-moment="${escapeHtml(m.entryId)}">刪除</button>
             </div>
           </div>
-          <div class="moment-content">${renderTextWithClickableTags(m.content)}</div>
+          ${contentStr ? `<div class="moment-content">${renderTextWithClickableTags(contentStr)}</div>` : ''}
+          ${
+            photoUrl
+              ? `<div class="moment-photo-wrap">
+                  <img src="${escapeHtml(photoUrl)}" class="moment-photo-thumb" loading="lazy" referrerpolicy="no-referrer" alt="碎片附圖" data-lightbox-url="${escapeHtml(photoUrl)}" data-lightbox-caption="${escapeHtml(caption)}" />
+                </div>`
+              : ''
+          }
           ${
             tags.length > 0
               ? `<div class="moment-tags-row">
@@ -893,6 +1180,13 @@ function renderCalendarGrid() {
     if (isTruthyFlag(m.isDream)) momentInfoByDate[d].hasDream = true;
   });
 
+  const declutterCountByDate = {};
+  (state.data.declutters || []).forEach((item) => {
+    const d = normalizeDateStr(item.date);
+    if (!d) return;
+    declutterCountByDate[d] = (declutterCountByDate[d] || 0) + 1;
+  });
+
   const firstWeekday = new Date(year, month - 1, 1).getDay(); // 0=Sun..6=Sat
   const daysInMonth = new Date(year, month, 0).getDate();
   const todayStr = formatDateToday();
@@ -906,6 +1200,7 @@ function renderCalendarGrid() {
     const ymd = `${year}-${pad2(month)}-${pad2(day)}`;
     const sum = summaryByDate[ymd];
     const mInfo = momentInfoByDate[ymd];
+    const dCount = declutterCountByDate[ymd] || 0;
     const moodEmoji = sum && MOOD_META[String(sum.mood || '').trim()]
       ? MOOD_META[String(sum.mood).trim()].emoji
       : '';
@@ -926,6 +1221,8 @@ function renderCalendarGrid() {
       markerHtml = '<span class="cal-day-marker" title="有夢境紀錄">🌙</span>';
     } else if (hasAnyRecord) {
       markerHtml = '<span class="cal-day-dot" aria-label="有日記紀錄"></span>';
+    } else if (dCount > 0) {
+      markerHtml = '<span class="cal-day-marker" title="有斷捨離紀錄">📦</span>';
     }
 
     const classes = [
@@ -1077,7 +1374,243 @@ function jumpToDateOnTodayTab(dateStr) {
   switchTab('today');
 }
 
-// ============================ 分頁三：AI 週／月回顧 ============================
+// ============================ 分頁三：📦 斷捨離相簿 ============================
+
+function renderDeclutterView() {
+  const allItems = (state.data.declutters || []).slice();
+  const thisYm = formatDateToday().slice(0, 7);
+
+  // 1. 頂部成就統計卡
+  const totalCount = allItems.length;
+  const monthCount = allItems.filter((d) => normalizeDateStr(d.date).slice(0, 7) === thisYm).length;
+  const totalRecovered = allItems.reduce((sum, d) => {
+    const amt = Number(d.recoveredAmount);
+    return sum + (Number.isFinite(amt) && amt > 0 ? amt : 0);
+  }, 0);
+
+  document.getElementById('stat-declutter-total').textContent = `${totalCount} 件`;
+  document.getElementById('stat-declutter-month').textContent = `${monthCount} 件`;
+  document.getElementById('stat-declutter-recovered').textContent = `$${totalRecovered.toLocaleString()}`;
+
+  // 2. 更新分類膠囊與下拉篩選狀態
+  document.querySelectorAll('#declutter-category-pills [data-declutter-cat]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.declutterCat === state.declutterCategory);
+  });
+  document.getElementById('declutter-disposal-filter').value = state.declutterDisposal;
+
+  // 動態重建年份／月份篩選下拉（保留當前選擇）
+  const ymSelect = document.getElementById('declutter-ym-filter');
+  const yearsSet = new Set();
+  const monthsSet = new Set();
+  allItems.forEach((d) => {
+    const ymd = normalizeDateStr(d.date);
+    if (ymd.length >= 7) {
+      yearsSet.add(ymd.slice(0, 4));
+      monthsSet.add(ymd.slice(0, 7));
+    }
+  });
+  const years = Array.from(yearsSet).sort().reverse();
+  const months = Array.from(monthsSet).sort().reverse();
+
+  const optionParts = ['<option value="all">全部時間</option>'];
+  if (years.length > 0) {
+    optionParts.push('<optgroup label="依年份">');
+    years.forEach((y) => {
+      optionParts.push(`<option value="year:${escapeHtml(y)}">${escapeHtml(y)} 年（全年）</option>`);
+    });
+    optionParts.push('</optgroup>');
+  }
+  if (months.length > 0) {
+    optionParts.push('<optgroup label="依月份">');
+    months.forEach((ym) => {
+      const [y, m] = ym.split('-');
+      optionParts.push(`<option value="${escapeHtml(ym)}">${escapeHtml(y)}年 ${Number(m)}月</option>`);
+    });
+    optionParts.push('</optgroup>');
+  }
+  ymSelect.innerHTML = optionParts.join('');
+  const hasCurrentYm = Array.from(ymSelect.options).some((o) => o.value === state.declutterYm);
+  if (!hasCurrentYm) state.declutterYm = 'all';
+  ymSelect.value = state.declutterYm;
+
+  // 3. 篩選資料
+  const q = state.declutterQuery.trim().toLowerCase();
+  const filtered = allItems
+    .filter((d) => {
+      if (state.declutterCategory !== 'all' && String(d.category || '其他').trim() !== state.declutterCategory) {
+        return false;
+      }
+      if (state.declutterDisposal !== 'all' && String(d.disposal || '丟棄').trim() !== state.declutterDisposal) {
+        return false;
+      }
+      const dDate = normalizeDateStr(d.date);
+      if (state.declutterYm !== 'all') {
+        if (state.declutterYm.startsWith('year:')) {
+          if (dDate.slice(0, 4) !== state.declutterYm.slice(5)) return false;
+        } else if (dDate.slice(0, 7) !== state.declutterYm) {
+          return false;
+        }
+      }
+      if (q) {
+        const hay = `${d.itemName || ''} ${d.category || ''} ${d.disposal || ''} ${d.thought || ''} ${d.date || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    })
+    .sort((a, b) => {
+      const da = normalizeDateStr(a.date);
+      const db = normalizeDateStr(b.date);
+      if (da !== db) return db > da ? 1 : -1;
+      const ca = String(a.createdAt || '');
+      const cb = String(b.createdAt || '');
+      return cb > ca ? 1 : (cb < ca ? -1 : 0);
+    });
+
+  // 4. 渲染 2 / 3 欄響應式相簿牆
+  const gridEl = document.getElementById('declutter-grid');
+  if (allItems.length === 0) {
+    gridEl.innerHTML = '<div class="card empty-state">尚未留下任何斷捨離紀錄；點擊右上角「＋ 新增斷捨離」，拍張照片溫柔道別吧。</div>';
+    return;
+  }
+  if (filtered.length === 0) {
+    gridEl.innerHTML = '<div class="card empty-state">找不到符合篩選條件的斷捨離物品，試著放寬分類或關鍵字。</div>';
+    return;
+  }
+
+  gridEl.innerHTML = filtered.map((d) => {
+    const cat = String(d.category || '其他').trim() || '其他';
+    const disposal = String(d.disposal || '丟棄').trim() || '丟棄';
+    const catMeta = getDeclutterCatMeta(cat);
+    const dispMeta = getDeclutterDisposalMeta(disposal);
+    const photoUrl = String(d.photoUrl || '').trim();
+    const amount = Number(d.recoveredAmount) || 0;
+    const dateStr = normalizeDateStr(d.date).replace(/-/g, '/');
+
+    const mediaHtml = photoUrl
+      ? `<img src="${escapeHtml(photoUrl)}" class="declutter-card-img" loading="lazy" referrerpolicy="no-referrer" alt="${escapeHtml(d.itemName || '斷捨離物品')}" />`
+      : `<div class="declutter-placeholder ${catMeta.tintClass}">
+          <span class="declutter-placeholder-emoji">${catMeta.emoji}</span>
+          <span class="declutter-placeholder-cat">${escapeHtml(cat)}</span>
+        </div>`;
+
+    return `
+      <button type="button" class="declutter-card" data-open-declutter="${escapeHtml(d.itemId)}">
+        <div class="declutter-card-media">
+          ${mediaHtml}
+          <span class="declutter-disposal-tag ${dispMeta.tagClass}">${escapeHtml(disposal)}</span>
+          ${disposal === '二手賣出' && amount > 0 ? `<span class="declutter-price-tag">+$${amount.toLocaleString()}</span>` : ''}
+        </div>
+        <div class="declutter-card-body">
+          <div class="declutter-card-name">${escapeHtml(d.itemName || '未命名物品')}</div>
+          <div class="declutter-card-meta">
+            <span>${escapeHtml(dateStr)}</span>
+            <span>${catMeta.emoji} ${escapeHtml(cat)}</span>
+          </div>
+        </div>
+      </button>
+    `;
+  }).join('');
+}
+
+function openDeclutterDetailModal(itemId) {
+  const item = (state.data.declutters || []).find((d) => d.itemId === itemId);
+  if (!item) return;
+  state.activeDeclutterDetailId = item.itemId;
+
+  const cat = String(item.category || '其他').trim() || '其他';
+  const disposal = String(item.disposal || '丟棄').trim() || '丟棄';
+  const catMeta = getDeclutterCatMeta(cat);
+  const dispMeta = getDeclutterDisposalMeta(disposal);
+  const photoUrl = String(item.photoUrl || '').trim();
+  const amount = Number(item.recoveredAmount) || 0;
+  const dateStr = normalizeDateStr(item.date).replace(/-/g, '/');
+  const thought = String(item.thought || '').trim();
+
+  const mediaHtml = photoUrl
+    ? `<div class="declutter-detail-media">
+        <img src="${escapeHtml(photoUrl)}" class="declutter-detail-img" referrerpolicy="no-referrer" alt="${escapeHtml(item.itemName || '斷捨離照片')}" data-lightbox-url="${escapeHtml(photoUrl)}" data-lightbox-caption="${escapeHtml(`${item.itemName || ''}（${dateStr}）`)}" />
+      </div>`
+    : `<div class="declutter-detail-media">
+        <div class="declutter-detail-placeholder ${catMeta.tintClass}">
+          <span class="declutter-placeholder-emoji">${catMeta.emoji}</span>
+          <span class="declutter-placeholder-cat">${escapeHtml(cat)}</span>
+        </div>
+      </div>`;
+
+  document.getElementById('declutter-detail-body').innerHTML = `
+    ${mediaHtml}
+    <h4 class="declutter-detail-title">${escapeHtml(item.itemName || '未命名物品')}</h4>
+    <div class="declutter-detail-badges">
+      <span class="badge badge-neutral">📅 ${escapeHtml(dateStr)}</span>
+      <span class="badge badge-neutral">${catMeta.emoji} ${escapeHtml(cat)}</span>
+      <span class="badge ${dispMeta.badgeClass}">${escapeHtml(disposal)}</span>
+      ${disposal === '二手賣出' && amount > 0 ? `<span class="badge badge-sage">💰 回血 $${amount.toLocaleString()}</span>` : ''}
+    </div>
+    <div class="declutter-detail-thought">${thought ? escapeHtml(thought) : '（未填寫道別想法，謝謝這件物品曾經的陪伴。）'}</div>
+  `;
+
+  openModal('modal-declutter-detail');
+}
+
+function openDeclutterFormModal(itemId = null) {
+  const isEdit = Boolean(itemId);
+  const item = isEdit ? (state.data.declutters || []).find((d) => d.itemId === itemId) : null;
+  if (isEdit && !item) return;
+
+  document.getElementById('modal-declutter-form-title').textContent = isEdit ? '編輯斷捨離紀錄' : '新增斷捨離紀錄';
+  document.getElementById('declutter-form-id').value = item ? item.itemId : '';
+  document.getElementById('declutter-item-name').value = item ? (item.itemName || '') : '';
+  document.getElementById('declutter-date').value = item ? (normalizeDateStr(item.date) || formatDateToday()) : formatDateToday();
+  document.getElementById('declutter-category').value = item ? (item.category || '其他') : '生活雜物';
+  document.getElementById('declutter-disposal').value = item ? (item.disposal || '丟棄') : '丟棄';
+  document.getElementById('declutter-recovered-amount').value = item ? (Number(item.recoveredAmount) || 0) : 0;
+  document.getElementById('declutter-thought').value = item ? (item.thought || '') : '';
+  document.getElementById('btn-delete-declutter-form').classList.toggle('hidden', !isEdit);
+  syncDeclutterRecoveredVisibility();
+
+  state.declutterFormPhoto = {
+    currentUrl: item ? String(item.photoUrl || '').trim() : '',
+    newBase64: '',
+    removePhoto: false,
+  };
+  document.getElementById('declutter-photo-input').value = '';
+  updateFormPhotoPreviewUI(
+    state.declutterFormPhoto,
+    'declutter-photo-preview-wrap',
+    'declutter-photo-preview-img',
+    'declutter-photo-meta'
+  );
+
+  openModal('modal-declutter-form');
+}
+
+function syncDeclutterRecoveredVisibility() {
+  const disposal = document.getElementById('declutter-disposal').value;
+  document.getElementById('declutter-recovered-wrap').classList.toggle('hidden', disposal !== '二手賣出');
+}
+
+function updateFormPhotoPreviewUI(photoState, wrapId, imgId, metaId, approxKB = 0) {
+  const wrap = document.getElementById(wrapId);
+  const img = document.getElementById(imgId);
+  const meta = document.getElementById(metaId);
+  const previewSrc = photoState.newBase64 || (!photoState.removePhoto ? photoState.currentUrl : '');
+
+  if (previewSrc) {
+    img.src = previewSrc;
+    wrap.classList.remove('hidden');
+    if (photoState.newBase64) {
+      meta.textContent = approxKB ? `已壓縮約 ${approxKB} KB（儲存時上傳）` : '已選取新照片（儲存時上傳）';
+    } else {
+      meta.textContent = '目前雲端照片';
+    }
+  } else {
+    img.src = '';
+    wrap.classList.add('hidden');
+    meta.textContent = photoState.removePhoto ? '將於儲存時移除舊照片' : '';
+  }
+}
+
+// ============================ 分頁四：AI 週／月回顧 ============================
 
 function computeSelectedReviewRange() {
   const today = formatDateToday();
@@ -1629,6 +2162,39 @@ function bindEvents() {
   document.getElementById('btn-quick-voice').addEventListener('click', toggleVoiceCapture);
   document.getElementById('btn-quick-submit').addEventListener('click', submitQuickMoment);
 
+  // 快記附圖選擇與移除
+  document.getElementById('btn-quick-photo').addEventListener('click', () => {
+    document.getElementById('quick-photo-input').click();
+  });
+  document.getElementById('quick-photo-input').addEventListener('change', async (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    const btn = document.getElementById('btn-quick-photo');
+    btn.disabled = true;
+    btn.textContent = '壓縮中...';
+    try {
+      const compressed = await compressImageFile(file);
+      state.quickPhoto = { dataUrl: compressed.dataUrl, approxKB: compressed.approxKB };
+      document.getElementById('quick-photo-thumb').src = compressed.dataUrl;
+      document.getElementById('quick-photo-meta').textContent = `已壓縮約 ${compressed.approxKB} KB（送出時自動上傳雲端）`;
+      document.getElementById('quick-photo-preview-bar').classList.remove('hidden');
+      btn.classList.add('has-photo');
+    } catch (err) {
+      showToast(`讀取圖片失敗：${err.message}`, 'err');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = state.quickPhoto ? '📷 已附圖' : '📷 附圖';
+      e.target.value = '';
+    }
+  });
+  document.getElementById('btn-quick-photo-remove').addEventListener('click', resetQuickPhotoUI);
+
+  // 今日日記區：點擊今日斷捨離小卡開啟詳情
+  document.getElementById('today-declutter-section').addEventListener('click', (e) => {
+    const card = e.target.closest('[data-open-declutter]');
+    if (card) openDeclutterDetailModal(card.dataset.openDeclutter);
+  });
+
   // 編輯碎片 Modal
   document.querySelectorAll('[data-close-modal]').forEach((btn) => {
     btn.addEventListener('click', () => closeModal(btn.dataset.closeModal));
@@ -1637,10 +2203,61 @@ function bindEvents() {
     if (e.target.id === 'modal-edit-moment') closeModal('modal-edit-moment');
   });
 
+  document.getElementById('btn-edit-moment-photo').addEventListener('click', () => {
+    document.getElementById('edit-moment-photo-input').click();
+  });
+  document.getElementById('edit-moment-photo-input').addEventListener('change', async (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    const pickBtn = document.getElementById('btn-edit-moment-photo');
+    pickBtn.disabled = true;
+    pickBtn.textContent = '壓縮中...';
+    try {
+      const compressed = await compressImageFile(file);
+      state.editMomentPhoto.newBase64 = compressed.dataUrl;
+      state.editMomentPhoto.removePhoto = false;
+      updateFormPhotoPreviewUI(
+        state.editMomentPhoto,
+        'edit-moment-photo-wrap',
+        'edit-moment-photo-preview',
+        'edit-moment-photo-meta',
+        compressed.approxKB
+      );
+    } catch (err) {
+      showToast(`讀取圖片失敗：${err.message}`, 'err');
+    } finally {
+      pickBtn.disabled = false;
+      pickBtn.textContent = '📷 選擇／更換照片';
+      e.target.value = '';
+    }
+  });
+  document.getElementById('btn-edit-moment-photo-remove').addEventListener('click', () => {
+    if (state.editMomentPhoto.newBase64) {
+      state.editMomentPhoto.newBase64 = '';
+      if (!state.editMomentPhoto.currentUrl) state.editMomentPhoto.removePhoto = false;
+    } else if (state.editMomentPhoto.currentUrl) {
+      state.editMomentPhoto.removePhoto = true;
+    }
+    updateFormPhotoPreviewUI(
+      state.editMomentPhoto,
+      'edit-moment-photo-wrap',
+      'edit-moment-photo-preview',
+      'edit-moment-photo-meta'
+    );
+  });
+
   document.getElementById('form-edit-moment').addEventListener('submit', async (e) => {
     e.preventDefault();
     const entryId = document.getElementById('edit-moment-id').value.trim();
     const content = document.getElementById('edit-moment-content').value.trim();
+    const hasRemainingPhoto = Boolean(
+      state.editMomentPhoto.newBase64 ||
+      (!state.editMomentPhoto.removePhoto && state.editMomentPhoto.currentUrl)
+    );
+    if (!content && !hasRemainingPhoto) {
+      showToast('請輸入動態內容或保留附圖', 'err');
+      return;
+    }
     const rawTags = document.getElementById('edit-moment-tags').value.trim();
     const isDream = document.getElementById('edit-moment-is-dream').checked;
     const payload = {
@@ -1652,7 +2269,15 @@ function bindEvents() {
       tags: rawTags ? normalizeTags(rawTags) : extractHashtags(content),
       isDream,
     };
+    if (state.editMomentPhoto.newBase64) {
+      payload.photoBase64 = state.editMomentPhoto.newBase64;
+    } else if (state.editMomentPhoto.removePhoto) {
+      payload.removePhoto = true;
+    }
 
+    const saveBtn = document.getElementById('btn-save-moment-modal');
+    saveBtn.disabled = true;
+    saveBtn.textContent = payload.photoBase64 ? '上傳中...' : '儲存中...';
     try {
       await apiPost(payload);
       closeModal('modal-edit-moment');
@@ -1660,6 +2285,9 @@ function bindEvents() {
       showToast('已更新碎片動態');
     } catch (err) {
       showToast(`更新失敗：${err.message}`, 'err');
+    } finally {
+      saveBtn.disabled = false;
+      saveBtn.textContent = '儲存修改';
     }
   });
 
@@ -1673,6 +2301,189 @@ function bindEvents() {
       showToast('已刪除碎片動態');
     } catch (err) {
       showToast(`刪除失敗：${err.message}`, 'err');
+    }
+  });
+
+  // 分頁三：斷捨離相簿與相關 Modal
+  document.getElementById('btn-add-declutter').addEventListener('click', () => openDeclutterFormModal(null));
+
+  const declutterSearchInput = document.getElementById('declutter-search-input');
+  const clearDeclutterSearchBtn = document.getElementById('btn-clear-declutter-search');
+  declutterSearchInput.addEventListener('input', () => {
+    state.declutterQuery = declutterSearchInput.value;
+    clearDeclutterSearchBtn.classList.toggle('hidden', !state.declutterQuery);
+    renderDeclutterView();
+  });
+  clearDeclutterSearchBtn.addEventListener('click', () => {
+    state.declutterQuery = '';
+    declutterSearchInput.value = '';
+    clearDeclutterSearchBtn.classList.add('hidden');
+    renderDeclutterView();
+  });
+
+  document.getElementById('declutter-category-pills').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-declutter-cat]');
+    if (!btn) return;
+    state.declutterCategory = btn.dataset.declutterCat;
+    renderDeclutterView();
+  });
+  document.getElementById('declutter-disposal-filter').addEventListener('change', (e) => {
+    state.declutterDisposal = e.target.value || 'all';
+    renderDeclutterView();
+  });
+  document.getElementById('declutter-ym-filter').addEventListener('change', (e) => {
+    state.declutterYm = e.target.value || 'all';
+    renderDeclutterView();
+  });
+  document.getElementById('declutter-grid').addEventListener('click', (e) => {
+    const card = e.target.closest('[data-open-declutter]');
+    if (card) openDeclutterDetailModal(card.dataset.openDeclutter);
+  });
+
+  document.getElementById('modal-declutter-detail').addEventListener('click', (e) => {
+    if (e.target.id === 'modal-declutter-detail') closeModal('modal-declutter-detail');
+  });
+  document.getElementById('btn-edit-declutter-detail').addEventListener('click', () => {
+    const id = state.activeDeclutterDetailId;
+    closeModal('modal-declutter-detail');
+    openDeclutterFormModal(id);
+  });
+  document.getElementById('btn-delete-declutter-detail').addEventListener('click', async () => {
+    const id = state.activeDeclutterDetailId;
+    if (!id || !confirm('確定要刪除這筆斷捨離紀錄嗎？（若有雲端照片將一併移至垃圾桶）')) return;
+    try {
+      await apiPost({ action: 'deleteDeclutter', itemId: id });
+      closeModal('modal-declutter-detail');
+      await loadAllDataSWR(true);
+      showToast('已刪除斷捨離紀錄');
+    } catch (err) {
+      showToast(`刪除失敗：${err.message}`, 'err');
+    }
+  });
+
+  document.getElementById('modal-declutter-form').addEventListener('click', (e) => {
+    if (e.target.id === 'modal-declutter-form') closeModal('modal-declutter-form');
+  });
+  document.getElementById('declutter-disposal').addEventListener('change', syncDeclutterRecoveredVisibility);
+
+  document.getElementById('btn-declutter-photo-pick').addEventListener('click', () => {
+    document.getElementById('declutter-photo-input').click();
+  });
+  document.getElementById('declutter-photo-input').addEventListener('change', async (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    const pickBtn = document.getElementById('btn-declutter-photo-pick');
+    pickBtn.disabled = true;
+    pickBtn.textContent = '壓縮中...';
+    try {
+      const compressed = await compressImageFile(file);
+      state.declutterFormPhoto.newBase64 = compressed.dataUrl;
+      state.declutterFormPhoto.removePhoto = false;
+      updateFormPhotoPreviewUI(
+        state.declutterFormPhoto,
+        'declutter-photo-preview-wrap',
+        'declutter-photo-preview-img',
+        'declutter-photo-meta',
+        compressed.approxKB
+      );
+    } catch (err) {
+      showToast(`讀取圖片失敗：${err.message}`, 'err');
+    } finally {
+      pickBtn.disabled = false;
+      pickBtn.textContent = '📷 拍照／選擇相簿照片';
+      e.target.value = '';
+    }
+  });
+  document.getElementById('btn-declutter-photo-remove').addEventListener('click', () => {
+    if (state.declutterFormPhoto.newBase64) {
+      state.declutterFormPhoto.newBase64 = '';
+      if (!state.declutterFormPhoto.currentUrl) state.declutterFormPhoto.removePhoto = false;
+    } else if (state.declutterFormPhoto.currentUrl) {
+      state.declutterFormPhoto.removePhoto = true;
+    }
+    updateFormPhotoPreviewUI(
+      state.declutterFormPhoto,
+      'declutter-photo-preview-wrap',
+      'declutter-photo-preview-img',
+      'declutter-photo-meta'
+    );
+  });
+
+  document.getElementById('form-declutter').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const itemId = document.getElementById('declutter-form-id').value.trim();
+    const itemName = document.getElementById('declutter-item-name').value.trim();
+    if (!itemName) {
+      showToast('請輸入物品名稱', 'err');
+      return;
+    }
+    const disposal = document.getElementById('declutter-disposal').value;
+    const recoveredAmount = disposal === '二手賣出'
+      ? Math.max(0, Number(document.getElementById('declutter-recovered-amount').value) || 0)
+      : 0;
+
+    const payload = {
+      action: 'saveDeclutter',
+      itemId,
+      date: document.getElementById('declutter-date').value || formatDateToday(),
+      itemName,
+      category: document.getElementById('declutter-category').value,
+      disposal,
+      recoveredAmount,
+      thought: document.getElementById('declutter-thought').value.trim(),
+    };
+    if (state.declutterFormPhoto.newBase64) {
+      payload.photoBase64 = state.declutterFormPhoto.newBase64;
+    } else if (state.declutterFormPhoto.removePhoto) {
+      payload.removePhoto = true;
+    }
+
+    const saveBtn = document.getElementById('btn-save-declutter-form');
+    saveBtn.disabled = true;
+    saveBtn.textContent = payload.photoBase64 ? '上傳中...' : '儲存中...';
+    try {
+      await apiPost(payload);
+      closeModal('modal-declutter-form');
+      await loadAllDataSWR(true);
+      showToast(itemId ? '已更新斷捨離紀錄' : '已留下新的斷捨離紀念 📦');
+    } catch (err) {
+      showToast(`儲存失敗：${err.message}`, 'err');
+    } finally {
+      saveBtn.disabled = false;
+      saveBtn.textContent = '儲存紀錄';
+    }
+  });
+
+  document.getElementById('btn-delete-declutter-form').addEventListener('click', async () => {
+    const id = document.getElementById('declutter-form-id').value.trim();
+    if (!id || !confirm('確定要刪除這筆斷捨離紀錄嗎？（若有雲端照片將一併移至垃圾桶）')) return;
+    try {
+      await apiPost({ action: 'deleteDeclutter', itemId: id });
+      closeModal('modal-declutter-form');
+      await loadAllDataSWR(true);
+      showToast('已刪除斷捨離紀錄');
+    } catch (err) {
+      showToast(`刪除失敗：${err.message}`, 'err');
+    }
+  });
+
+  // 全域 Lightbox 放大檢視
+  document.addEventListener('click', (e) => {
+    const imgEl = e.target.closest('[data-lightbox-url]');
+    if (imgEl) {
+      e.stopPropagation();
+      openLightbox(imgEl.dataset.lightboxUrl, imgEl.dataset.lightboxCaption || '');
+    }
+  });
+  document.getElementById('btn-lightbox-close').addEventListener('click', closeLightbox);
+  document.getElementById('modal-lightbox').addEventListener('click', (e) => {
+    if (e.target.id === 'modal-lightbox' || e.target.classList.contains('lightbox-inner')) {
+      closeLightbox();
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      closeLightbox();
     }
   });
 
@@ -1863,14 +2674,15 @@ function bindEvents() {
         dailySummaries: json.dailySummaries || [],
         moments: json.moments || [],
         aiReviews: json.aiReviews || [],
+        declutters: json.declutters || [],
         syncedAt: json.syncedAt || formatDateTimeNow(),
       };
       state.data = fresh;
-      localStorage.setItem(STORAGE_KEYS.CACHE_DATA, JSON.stringify(fresh));
+      safeLocalStorageSet(STORAGE_KEYS.CACHE_DATA, JSON.stringify(fresh));
       updateHeaderConnectionMeta(false);
       renderAllViews();
       banner.className = 'status-banner is-ok';
-      banner.textContent = `✅ 連線成功！讀取 ${fresh.dailySummaries.length} 篇總結、${fresh.moments.length} 則碎片、${fresh.aiReviews.length} 份 AI 回顧。`;
+      banner.textContent = `✅ 連線成功！讀取 ${fresh.dailySummaries.length} 篇總結、${fresh.moments.length} 則碎片、${fresh.declutters.length} 筆斷捨離、${fresh.aiReviews.length} 份 AI 回顧。`;
     } catch (err) {
       banner.className = 'status-banner is-err';
       banner.textContent = `連線失敗：${err.message}（請確認 GAS 部署權限為「所有人」）`;
@@ -1939,10 +2751,11 @@ function bindEvents() {
   document.getElementById('btn-export-json').addEventListener('click', () => {
     const backup = {
       exportedAt: formatDateTimeNow(),
-      version: '1.0',
+      version: '1.1',
       dailySummaries: state.data.dailySummaries || [],
       moments: state.data.moments || [],
       aiReviews: state.data.aiReviews || [],
+      declutters: state.data.declutters || [],
     };
     const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
@@ -1970,16 +2783,17 @@ function bindEvents() {
         dailySummaries: parsed.dailySummaries || [],
         moments: parsed.moments || [],
         aiReviews: parsed.aiReviews || [],
+        declutters: parsed.declutters || [],
         syncedAt: `匯入備份 ${formatDateTimeNow().slice(11, 16)}`,
       };
       if (isDemoMode()) {
         saveDemoDB(imported);
       } else {
-        localStorage.setItem(STORAGE_KEYS.CACHE_DATA, JSON.stringify(imported));
+        safeLocalStorageSet(STORAGE_KEYS.CACHE_DATA, JSON.stringify(imported));
       }
       state.data = imported;
       renderAllViews();
-      showToast(`已匯入 ${imported.dailySummaries.length} 篇總結與 ${imported.moments.length} 則碎片`);
+      showToast(`已匯入 ${imported.dailySummaries.length} 篇總結、${imported.moments.length} 則碎片與 ${imported.declutters.length} 筆斷捨離`);
     } catch (err) {
       showToast(`匯入失敗：${err.message}`, 'err');
     } finally {
@@ -1996,12 +2810,91 @@ function bindEvents() {
 
 // ============================ 互動動作輔助 ============================
 
+function resetQuickPhotoUI() {
+  state.quickPhoto = null;
+  document.getElementById('quick-photo-input').value = '';
+  document.getElementById('quick-photo-thumb').src = '';
+  document.getElementById('quick-photo-preview-bar').classList.add('hidden');
+  const btn = document.getElementById('btn-quick-photo');
+  btn.classList.remove('has-photo');
+  btn.textContent = '📷 附圖';
+}
+
+function compressImageFile(file, maxEdge = 1200, quality = 0.78) {
+  return new Promise((resolve, reject) => {
+    if (!file || !file.type || !file.type.startsWith('image/')) {
+      reject(new Error('請選擇圖片檔案'));
+      return;
+    }
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+
+    img.onload = () => {
+      try {
+        let w = img.naturalWidth || img.width;
+        let h = img.naturalHeight || img.height;
+        const longest = Math.max(w, h);
+        if (longest > maxEdge) {
+          const ratio = maxEdge / longest;
+          w = Math.round(w * ratio);
+          h = Math.round(h * ratio);
+        }
+
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+
+        let dataUrl = canvas.toDataURL('image/jpeg', quality);
+        let approxKB = Math.round((dataUrl.length * 0.75) / 1024);
+        if (approxKB > 380) {
+          dataUrl = canvas.toDataURL('image/jpeg', 0.68);
+          approxKB = Math.round((dataUrl.length * 0.75) / 1024);
+        }
+
+        resolve({ dataUrl, approxKB, width: w, height: h });
+      } catch (err) {
+        reject(err);
+      } finally {
+        URL.revokeObjectURL(objectUrl);
+      }
+    };
+
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error('圖片解碼失敗，請換一張圖片重試'));
+    };
+
+    img.src = objectUrl;
+  });
+}
+
+function openLightbox(url, caption = '') {
+  if (!url) return;
+  document.getElementById('lightbox-img').src = url;
+  const captionEl = document.getElementById('lightbox-caption');
+  captionEl.textContent = caption;
+  captionEl.classList.toggle('hidden', !caption);
+  document.getElementById('modal-lightbox').classList.remove('hidden');
+}
+
+function closeLightbox() {
+  const modal = document.getElementById('modal-lightbox');
+  if (!modal || modal.classList.contains('hidden')) return;
+  modal.classList.add('hidden');
+  document.getElementById('lightbox-img').src = '';
+}
+
 async function submitQuickMoment() {
   const textarea = document.getElementById('quick-content-input');
   const sendBtn = document.getElementById('btn-quick-submit');
   const content = textarea.value.trim();
-  if (!content) {
-    showToast('請先輸入內容或使用語音快記');
+  const hasPhoto = Boolean(state.quickPhoto && state.quickPhoto.dataUrl);
+  if (!content && !hasPhoto) {
+    showToast('請先輸入內容、使用語音快記或附上照片');
     textarea.focus();
     return;
   }
@@ -2009,23 +2902,29 @@ async function submitQuickMoment() {
   const timeVal = document.getElementById('quick-time-input').value || formatTimeNow();
   const isDream = state.quickIsDream;
 
+  const payload = {
+    action: 'saveMoment',
+    date: state.selectedDate,
+    time: timeVal,
+    content,
+    tags: extractHashtags(content),
+    isDream,
+    syncDreamToSummary: isDream && Boolean(content),
+  };
+  if (hasPhoto) {
+    payload.photoBase64 = state.quickPhoto.dataUrl;
+  }
+
   sendBtn.disabled = true;
-  sendBtn.textContent = '儲存中...';
+  sendBtn.textContent = hasPhoto ? '上傳中...' : '儲存中...';
 
   try {
-    await apiPost({
-      action: 'saveMoment',
-      date: state.selectedDate,
-      time: timeVal,
-      content,
-      tags: extractHashtags(content),
-      isDream,
-      syncDreamToSummary: isDream,
-    });
+    await apiPost(payload);
 
     textarea.value = '';
     autoResizeTextarea(textarea);
     state.quickTimeDirty = false;
+    resetQuickPhotoUI();
     if (isDream) {
       state.quickIsDream = false;
       const dreamBtn = document.getElementById('btn-quick-dream');
@@ -2035,7 +2934,13 @@ async function submitQuickMoment() {
     }
 
     await loadAllDataSWR(true);
-    showToast(isDream ? '已記下夢境並同步至總結卡 🌙' : '已記下碎片動態');
+    showToast(
+      isDream && content
+        ? '已記下夢境並同步至總結卡 🌙'
+        : hasPhoto
+        ? '已記下碎片動態與附圖 📷'
+        : '已記下碎片動態'
+    );
   } catch (err) {
     showToast(`寫入失敗：${err.message}`, 'err');
   } finally {
@@ -2053,6 +2958,18 @@ function openEditMomentModal(entryId) {
   document.getElementById('edit-moment-content').value = m.content || '';
   document.getElementById('edit-moment-tags').value = m.tags || '';
   document.getElementById('edit-moment-is-dream').checked = isTruthyFlag(m.isDream);
+  state.editMomentPhoto = {
+    currentUrl: String(m.photoUrl || '').trim(),
+    newBase64: '',
+    removePhoto: false,
+  };
+  document.getElementById('edit-moment-photo-input').value = '';
+  updateFormPhotoPreviewUI(
+    state.editMomentPhoto,
+    'edit-moment-photo-wrap',
+    'edit-moment-photo-preview',
+    'edit-moment-photo-meta'
+  );
   openModal('modal-edit-moment');
 }
 

@@ -8,8 +8,9 @@
  *
  * 【工作表架構】
  * 1. 01_每日總結   — 睡前總結卡（一天最多一列，以 date 為唯一鍵 Upsert）
- * 2. 02_碎片動態   — 白天隨手記（一天 0～N 筆，以 entryId 為唯一鍵）
+ * 2. 02_碎片動態   — 白天隨手記（一天 0～N 筆，以 entryId 為唯一鍵，支援 Google Drive 附圖）
  * 3. 03_AI回顧報告 — AI 每週／每月回顧洞察（以 reviewId 為唯一鍵）
+ * 4. 04_斷捨離紀錄 — 斷捨離相簿紀錄（以 itemId 為唯一鍵，支援 Google Drive 附圖）
  *
  * 【安全保證】
  * setupSheets() 採非破壞性建表與欄位檢查設計：若工作表已存在，僅比對第一列表頭
@@ -20,11 +21,13 @@
 // ============================ 全域常數設定 ============================
 
 const TIMEZONE = 'Asia/Taipei';
+const DRIVE_PHOTO_FOLDER_NAME = '日記與斷捨離照片';
 
 const SHEET_NAMES = {
   DAILY_SUMMARIES: '01_每日總結',
   MOMENTS: '02_碎片動態',
   AI_REVIEWS: '03_AI回顧報告',
+  DECLUTTERS: '04_斷捨離紀錄',
 };
 
 const HEADERS = {
@@ -49,6 +52,8 @@ const HEADERS = {
     'isDream',
     'createdAt',
     'updatedAt',
+    'photoUrl',
+    'photoFileId',
   ],
   [SHEET_NAMES.AI_REVIEWS]: [
     'reviewId',
@@ -57,6 +62,19 @@ const HEADERS = {
     'dateRange',
     'summaryContent',
     'createdAt',
+  ],
+  [SHEET_NAMES.DECLUTTERS]: [
+    'itemId',
+    'date',
+    'itemName',
+    'category',
+    'disposal',
+    'recoveredAmount',
+    'thought',
+    'photoUrl',
+    'photoFileId',
+    'createdAt',
+    'updatedAt',
   ],
 };
 
@@ -93,6 +111,8 @@ const TEXT_FORMAT_COLUMNS = {
     'tags',
     'createdAt',
     'updatedAt',
+    'photoUrl',
+    'photoFileId',
   ],
   [SHEET_NAMES.AI_REVIEWS]: [
     'reviewId',
@@ -101,6 +121,18 @@ const TEXT_FORMAT_COLUMNS = {
     'dateRange',
     'summaryContent',
     'createdAt',
+  ],
+  [SHEET_NAMES.DECLUTTERS]: [
+    'itemId',
+    'date',
+    'itemName',
+    'category',
+    'disposal',
+    'thought',
+    'photoUrl',
+    'photoFileId',
+    'createdAt',
+    'updatedAt',
   ],
 };
 
@@ -124,6 +156,7 @@ function setupSheets() {
     SHEET_NAMES.DAILY_SUMMARIES,
     SHEET_NAMES.MOMENTS,
     SHEET_NAMES.AI_REVIEWS,
+    SHEET_NAMES.DECLUTTERS,
   ];
 
   const migrationLogs = [];
@@ -140,6 +173,9 @@ function setupSheets() {
     applySheetColumnFormats_(sheet, sheetName);
   });
 
+  // 提前確認／建立 Google Drive 照片資料夾，執行 setupSheets() 時即可一併完成雲端硬碟授權
+  const photoFolder = getOrCreatePhotoFolder_();
+
   // 自動清理完全空白的預設工作表（工作表1 / Sheet1）
   ['工作表1', 'Sheet1'].forEach((defaultName) => {
     const defaultSheet = ss.getSheetByName(defaultName);
@@ -149,11 +185,12 @@ function setupSheets() {
   });
 
   SpreadsheetApp.flush();
-  Logger.log('✅ setupSheets 初始化完成：' + (migrationLogs.length ? migrationLogs.join(' | ') : '所有工作表與欄位皆已就緒'));
+  Logger.log('✅ setupSheets 初始化完成：' + (migrationLogs.length ? migrationLogs.join(' | ') : '所有工作表與欄位皆已就緒') + ` | 照片資料夾: ${photoFolder.getName()}`);
   return {
     ok: true,
-    message: '雙軌隨興日記資料庫建表與欄位檢查完成（3 個分頁已就緒）',
+    message: '雙軌隨興日記資料庫建表與欄位檢查完成（4 個分頁已就緒，照片資料夾已備妥）',
     migrationLogs,
+    photoFolderName: photoFolder.getName(),
   };
 }
 
@@ -264,7 +301,7 @@ function doGet(e) {
 }
 
 /**
- * 一次性批次讀取 01_每日總結、02_碎片動態、03_AI回顧報告
+ * 一次性批次讀取 01_每日總結、02_碎片動態、03_AI回顧報告、04_斷捨離紀錄
  */
 function getAllDiaryData_() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -273,6 +310,7 @@ function getAllDiaryData_() {
   const summarySheet = ss.getSheetByName(SHEET_NAMES.DAILY_SUMMARIES);
   const momentSheet = ss.getSheetByName(SHEET_NAMES.MOMENTS);
   const reviewSheet = ss.getSheetByName(SHEET_NAMES.AI_REVIEWS);
+  const declutterSheet = ss.getSheetByName(SHEET_NAMES.DECLUTTERS);
 
   const dailySummaries = sortDailySummariesDesc_(
     summarySheet ? readSheetObjects_(summarySheet) : []
@@ -283,6 +321,9 @@ function getAllDiaryData_() {
   const aiReviews = sortAiReviewsDesc_(
     reviewSheet ? readSheetObjects_(reviewSheet) : []
   );
+  const declutters = sortDecluttersDesc_(
+    declutterSheet ? readSheetObjects_(declutterSheet) : []
+  );
 
   return {
     ok: true,
@@ -291,6 +332,7 @@ function getAllDiaryData_() {
     dailySummaries,
     moments,
     aiReviews,
+    declutters,
   };
 }
 
@@ -329,6 +371,10 @@ function doPost(e) {
       result = handleSaveAiReview_(ss, body);
     } else if (actionLower === 'deleteaireview') {
       result = handleDeleteAiReview_(ss, body);
+    } else if (actionLower === 'savedeclutter') {
+      result = handleSaveDeclutter_(ss, body);
+    } else if (actionLower === 'deletedeclutter') {
+      result = handleDeleteDeclutter_(ss, body);
     } else {
       throw new Error(`不支援的 POST action: ${action || '(空值)'}`);
     }
@@ -438,6 +484,7 @@ function handleDeleteDailySummary_(ss, body) {
  * saveMoment：
  * - 新增或更新單筆碎片動態至 02_碎片動態
  * - 若未明確傳入 tags，會自動從 content 萃取 #標籤 / #人名（逗號分隔）
+ * - 支援 photoBase64 上傳至 Google Drive、替換照片或 removePhoto 清除舊圖
  * - 若 isDream === true 且同步旗標（syncDreamToSummary / syncToSummary / syncDream）為 true，
  *   自動將該夢境文字追加寫入該日 01_每日總結 的 dream 欄位（若當日尚無總結列則自動建立）
  */
@@ -451,10 +498,18 @@ function handleSaveMoment_(ss, body) {
   const rows = readSheetObjects_(sheet);
   const existing = entryIdInput ? rows.find((r) => String(r.entryId || '').trim() === entryIdInput) : null;
 
+  const photoBase64 = String(input.photoBase64 || body.photoBase64 || '').trim();
+  const removePhoto = isTruthyFlag_(body.removePhoto) || isTruthyFlag_(input.removePhoto);
+  const prevPhotoUrl = existing ? String(existing.photoUrl || '').trim() : '';
+  const prevPhotoFileId = existing ? String(existing.photoFileId || '').trim() : '';
+  const effectiveExistingPhotoUrl = removePhoto ? '' : prevPhotoUrl;
+
   const content = input.content !== undefined
     ? String(input.content || '').trim()
     : (existing ? String(existing.content || '').trim() : '');
-  if (!content) throw new Error('碎片動態內容 (content) 不可為空');
+  if (!content && !photoBase64 && !effectiveExistingPhotoUrl) {
+    throw new Error('碎片動態內容 (content) 不可為空');
+  }
 
   const dateStr = formatDateYMD_(input.date || body.date)
     || (existing ? formatDateYMD_(existing.date) : '')
@@ -471,6 +526,30 @@ function handleSaveMoment_(ss, body) {
     ? isTruthyFlag_(input.isDream)
     : (existing ? isTruthyFlag_(existing.isDream) : false);
 
+  const finalId = existing ? existing.entryId : (entryIdInput || generateId_('M'));
+
+  let photoUrl = prevPhotoUrl;
+  let photoFileId = prevPhotoFileId;
+  let oldFileIdToTrash = '';
+
+  if (photoBase64) {
+    const uploaded = saveBase64ImageToDrive(photoBase64, `moment_${dateStr}_${finalId}.jpg`);
+    photoUrl = uploaded.photoUrl;
+    photoFileId = uploaded.fileId;
+    if (prevPhotoFileId && prevPhotoFileId !== photoFileId) {
+      oldFileIdToTrash = prevPhotoFileId;
+    }
+  } else if (removePhoto) {
+    photoUrl = '';
+    photoFileId = '';
+    if (prevPhotoFileId) {
+      oldFileIdToTrash = prevPhotoFileId;
+    }
+  } else if (!existing) {
+    photoUrl = input.photoUrl !== undefined ? String(input.photoUrl || '').trim() : '';
+    photoFileId = input.photoFileId !== undefined ? String(input.photoFileId || '').trim() : '';
+  }
+
   let mode;
   let targetRow;
   let finalRecord;
@@ -479,7 +558,7 @@ function handleSaveMoment_(ss, body) {
     mode = 'updated';
     targetRow = existing._rowIndex;
     finalRecord = {
-      entryId: existing.entryId,
+      entryId: finalId,
       date: dateStr,
       time: timeStr,
       content,
@@ -487,13 +566,14 @@ function handleSaveMoment_(ss, body) {
       isDream,
       createdAt: existing.createdAt || nowStr,
       updatedAt: nowStr,
+      photoUrl,
+      photoFileId,
     };
   } else {
     mode = 'created';
     targetRow = rows.length > 0 ? rows[rows.length - 1]._rowIndex + 1 : 2;
-    const newId = entryIdInput || generateId_('M');
     finalRecord = {
-      entryId: newId,
+      entryId: finalId,
       date: dateStr,
       time: timeStr,
       content,
@@ -501,12 +581,19 @@ function handleSaveMoment_(ss, body) {
       isDream,
       createdAt: nowStr,
       updatedAt: nowStr,
+      photoUrl,
+      photoFileId,
     };
   }
 
   const rowValues = headers.map((h) => (finalRecord[h] !== undefined ? finalRecord[h] : ''));
   applyRowTextFormats_(sheet, SHEET_NAMES.MOMENTS, targetRow);
   sheet.getRange(targetRow, 1, 1, headers.length).setValues([rowValues]);
+
+  // 試算表寫入成功後才安全清理舊雲端圖片，避免寫入失敗造成舊圖遺失
+  if (oldFileIdToTrash) {
+    trashDriveFileSafe(oldFileIdToTrash);
+  }
 
   // 若為夢境動態且要求同步至當日睡前總結卡 dream 欄位，自動追加（不覆蓋既有夢境）
   const shouldSyncDream = isDream && (
@@ -519,7 +606,7 @@ function handleSaveMoment_(ss, body) {
   );
 
   let syncedSummary = null;
-  if (shouldSyncDream) {
+  if (shouldSyncDream && content) {
     const dreamLine = `[${timeStr}] ${content}`;
     syncedSummary = appendDreamToDailySummary_(ss, dateStr, dreamLine, nowStr);
   }
@@ -527,7 +614,7 @@ function handleSaveMoment_(ss, body) {
   return {
     mode,
     record: rowArrayToObject_(headers, rowValues, targetRow),
-    syncedDreamToSummary: Boolean(shouldSyncDream),
+    syncedDreamToSummary: Boolean(shouldSyncDream && content),
     dailySummaryRecord: syncedSummary,
   };
 }
@@ -574,7 +661,7 @@ function appendDreamToDailySummary_(ss, dateStr, dreamEntryText, nowStr) {
 }
 
 /**
- * deleteMoment：刪除指定 entryId 的碎片動態
+ * deleteMoment：刪除指定 entryId 的碎片動態，並一併安全清理雲端照片
  */
 function handleDeleteMoment_(ss, body) {
   const sheet = ensureSheetReady_(ss, SHEET_NAMES.MOMENTS);
@@ -586,8 +673,166 @@ function handleDeleteMoment_(ss, body) {
   const hit = rows.find((r) => String(r.entryId || '').trim() === targetId);
   if (!hit) throw new Error(`找不到 entryId 為 ${targetId} 的碎片動態`);
 
+  const oldFileId = String(hit.photoFileId || '').trim();
   sheet.deleteRow(hit._rowIndex);
-  return { deletedEntryId: targetId, deletedRowIndex: hit._rowIndex };
+  if (oldFileId) {
+    trashDriveFileSafe(oldFileId);
+  }
+  return {
+    deletedEntryId: targetId,
+    deletedRowIndex: hit._rowIndex,
+    trashedPhotoFileId: oldFileId || '',
+  };
+}
+
+/**
+ * saveDeclutter：
+ * - 新增或更新單筆斷捨離紀錄至 04_斷捨離紀錄
+ * - 支援 photoBase64 上傳至 Google Drive、替換照片或 removePhoto 清除舊圖
+ */
+function handleSaveDeclutter_(ss, body) {
+  const sheet = ensureSheetReady_(ss, SHEET_NAMES.DECLUTTERS);
+  const input = extractPayloadData_(body);
+
+  const itemIdInput = String(body.itemId || input.itemId || body.id || '').trim();
+  const nowStr = getNowDateTimeString_();
+  const headers = getSheetHeaders_(sheet);
+  const rows = readSheetObjects_(sheet);
+  const existing = itemIdInput ? rows.find((r) => String(r.itemId || '').trim() === itemIdInput) : null;
+
+  const itemName = input.itemName !== undefined
+    ? String(input.itemName || '').trim()
+    : (existing ? String(existing.itemName || '').trim() : '');
+  if (!itemName) throw new Error('斷捨離物品名稱 (itemName) 不可為空');
+
+  const dateStr = formatDateYMD_(input.date || body.date)
+    || (existing ? formatDateYMD_(existing.date) : '')
+    || getTodayString_();
+
+  const category = input.category !== undefined
+    ? (String(input.category || '').trim() || '其他')
+    : (existing ? (String(existing.category || '').trim() || '其他') : '其他');
+
+  const disposal = input.disposal !== undefined
+    ? (String(input.disposal || '').trim() || '丟棄')
+    : (existing ? (String(existing.disposal || '').trim() || '丟棄') : '丟棄');
+
+  const rawAmount = input.recoveredAmount !== undefined
+    ? input.recoveredAmount
+    : (existing ? existing.recoveredAmount : 0);
+  const parsedAmount = Number(rawAmount);
+  const recoveredAmount = disposal === '二手賣出' && Number.isFinite(parsedAmount)
+    ? Math.max(0, parsedAmount)
+    : 0;
+
+  const thought = input.thought !== undefined
+    ? String(input.thought || '').trim()
+    : (existing ? String(existing.thought || '').trim() : '');
+
+  const finalId = existing ? existing.itemId : (itemIdInput || generateId_('D'));
+  const photoBase64 = String(input.photoBase64 || body.photoBase64 || '').trim();
+  const removePhoto = isTruthyFlag_(body.removePhoto) || isTruthyFlag_(input.removePhoto);
+  const prevPhotoUrl = existing ? String(existing.photoUrl || '').trim() : '';
+  const prevPhotoFileId = existing ? String(existing.photoFileId || '').trim() : '';
+
+  let photoUrl = prevPhotoUrl;
+  let photoFileId = prevPhotoFileId;
+  let oldFileIdToTrash = '';
+
+  if (photoBase64) {
+    const uploaded = saveBase64ImageToDrive(photoBase64, `declutter_${dateStr}_${finalId}.jpg`);
+    photoUrl = uploaded.photoUrl;
+    photoFileId = uploaded.fileId;
+    if (prevPhotoFileId && prevPhotoFileId !== photoFileId) {
+      oldFileIdToTrash = prevPhotoFileId;
+    }
+  } else if (removePhoto) {
+    photoUrl = '';
+    photoFileId = '';
+    if (prevPhotoFileId) {
+      oldFileIdToTrash = prevPhotoFileId;
+    }
+  } else if (!existing) {
+    photoUrl = input.photoUrl !== undefined ? String(input.photoUrl || '').trim() : '';
+    photoFileId = input.photoFileId !== undefined ? String(input.photoFileId || '').trim() : '';
+  }
+
+  let mode;
+  let targetRow;
+  let finalRecord;
+
+  if (existing) {
+    mode = 'updated';
+    targetRow = existing._rowIndex;
+    finalRecord = {
+      itemId: finalId,
+      date: dateStr,
+      itemName,
+      category,
+      disposal,
+      recoveredAmount,
+      thought,
+      photoUrl,
+      photoFileId,
+      createdAt: existing.createdAt || nowStr,
+      updatedAt: nowStr,
+    };
+  } else {
+    mode = 'created';
+    targetRow = rows.length > 0 ? rows[rows.length - 1]._rowIndex + 1 : 2;
+    finalRecord = {
+      itemId: finalId,
+      date: dateStr,
+      itemName,
+      category,
+      disposal,
+      recoveredAmount,
+      thought,
+      photoUrl,
+      photoFileId,
+      createdAt: nowStr,
+      updatedAt: nowStr,
+    };
+  }
+
+  const rowValues = headers.map((h) => (finalRecord[h] !== undefined ? finalRecord[h] : ''));
+  applyRowTextFormats_(sheet, SHEET_NAMES.DECLUTTERS, targetRow);
+  sheet.getRange(targetRow, 1, 1, headers.length).setValues([rowValues]);
+
+  // 試算表寫入成功後才安全清理舊雲端圖片
+  if (oldFileIdToTrash) {
+    trashDriveFileSafe(oldFileIdToTrash);
+  }
+
+  return {
+    mode,
+    record: rowArrayToObject_(headers, rowValues, targetRow),
+  };
+}
+
+/**
+ * deleteDeclutter：刪除指定 itemId 的斷捨離紀錄，並一併安全清理雲端照片
+ */
+function handleDeleteDeclutter_(ss, body) {
+  const sheet = ensureSheetReady_(ss, SHEET_NAMES.DECLUTTERS);
+  const input = extractPayloadData_(body);
+  const targetId = String(body.itemId || input.itemId || body.id || '').trim();
+  if (!targetId) throw new Error('deleteDeclutter 缺少 itemId');
+
+  const rows = readSheetObjects_(sheet);
+  const hit = rows.find((r) => String(r.itemId || '').trim() === targetId);
+  if (!hit) throw new Error(`找不到 itemId 為 ${targetId} 的斷捨離紀錄`);
+
+  const oldFileId = String(hit.photoFileId || '').trim();
+  sheet.deleteRow(hit._rowIndex);
+  if (oldFileId) {
+    trashDriveFileSafe(oldFileId);
+  }
+  return {
+    deletedItemId: targetId,
+    deletedRowIndex: hit._rowIndex,
+    trashedPhotoFileId: oldFileId || '',
+  };
 }
 
 /**
@@ -673,7 +918,83 @@ function handleDeleteAiReview_(ss, body) {
 
 
 // ============================================================================
-// 4. 工作表讀寫與格式輔助函式
+// 4. Google Drive 照片儲存與清理輔助函式
+// ============================================================================
+
+/**
+ * 取得或建立根目錄下的「日記與斷捨離照片」資料夾
+ */
+function getOrCreatePhotoFolder_() {
+  const root = DriveApp.getRootFolder();
+  const folders = root.getFoldersByName(DRIVE_PHOTO_FOLDER_NAME);
+  if (folders.hasNext()) {
+    return folders.next();
+  }
+  return root.createFolder(DRIVE_PHOTO_FOLDER_NAME);
+}
+
+/**
+ * 將前端傳入的壓縮後 JPEG Base64 存入 Google Drive，回傳 { fileId, photoUrl }
+ * photoUrl 使用防破圖格式：https://lh3.googleusercontent.com/d/${fileId}=w1000
+ */
+function saveBase64ImageToDrive(base64Data, fileName) {
+  const raw = String(base64Data || '').trim();
+  if (!raw) {
+    throw new Error('圖片 Base64 資料不可為空');
+  }
+
+  let mimeType = 'image/jpeg';
+  let pureBase64 = raw;
+  const dataUrlMatch = raw.match(/^data:([^;]+);base64,([\s\S]+)$/i);
+  if (dataUrlMatch) {
+    mimeType = String(dataUrlMatch[1] || 'image/jpeg').trim();
+    pureBase64 = dataUrlMatch[2];
+  }
+  pureBase64 = pureBase64.replace(/\s+/g, '');
+  if (!pureBase64) {
+    throw new Error('圖片 Base64 內容解析後為空');
+  }
+
+  const bytes = Utilities.base64Decode(pureBase64);
+  if (!bytes || bytes.length === 0) {
+    throw new Error('圖片解碼失敗，請重新選擇圖片');
+  }
+
+  let safeFileName = String(fileName || '').trim() || `diary_photo_${Date.now()}.jpg`;
+  if (!/\.[a-zA-Z0-9]{2,5}$/.test(safeFileName)) {
+    safeFileName += '.jpg';
+  }
+
+  const folder = getOrCreatePhotoFolder_();
+  const blob = Utilities.newBlob(bytes, mimeType, safeFileName);
+  const file = folder.createFile(blob);
+  file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+
+  const fileId = file.getId();
+  return {
+    fileId,
+    photoUrl: `https://lh3.googleusercontent.com/d/${fileId}=w1000`,
+  };
+}
+
+/**
+ * 安全將舊圖片移至 Google Drive 垃圾桶；若檔案不存在或已刪除則略過不報錯
+ */
+function trashDriveFileSafe(fileId) {
+  const id = String(fileId || '').trim();
+  if (!id) return false;
+  try {
+    DriveApp.getFileById(id).setTrashed(true);
+    return true;
+  } catch (err) {
+    Logger.log(`trashDriveFileSafe 略過 fileId=${id}: ${err.message}`);
+    return false;
+  }
+}
+
+
+// ============================================================================
+// 5. 工作表讀寫與格式輔助函式
 // ============================================================================
 
 function ensureSheetReady_(ss, sheetName) {
@@ -743,6 +1064,10 @@ function rowArrayToObject_(headers, values, rowIndex) {
     }
     if (h === 'isDream') {
       val = isTruthyFlag_(val);
+    }
+    if (h === 'recoveredAmount') {
+      const n = Number(val);
+      val = Number.isFinite(n) ? n : 0;
     }
     obj[h] = val;
   }
@@ -923,6 +1248,18 @@ function sortAiReviewsDesc_(list) {
     const la = String(a.periodLabel || '');
     const lb = String(b.periodLabel || '');
     if (la !== lb) return lb > la ? 1 : -1;
+    return (b._rowIndex || 0) - (a._rowIndex || 0);
+  });
+}
+
+function sortDecluttersDesc_(list) {
+  return (list || []).slice().sort((a, b) => {
+    const da = formatDateYMD_(a.date) || String(a.date || '');
+    const db = formatDateYMD_(b.date) || String(b.date || '');
+    if (da !== db) return db > da ? 1 : -1;
+    const ca = String(a.createdAt || '');
+    const cb = String(b.createdAt || '');
+    if (ca !== cb) return cb > ca ? 1 : -1;
     return (b._rowIndex || 0) - (a._rowIndex || 0);
   });
 }

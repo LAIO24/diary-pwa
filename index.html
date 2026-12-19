@@ -193,6 +193,9 @@
         </form>
       </article>
 
+      <!-- 自動連動：今日斷捨離輕量小卡（當天無紀錄時完全隱藏） -->
+      <section id="today-declutter-section" class="today-declutter-section hidden" aria-label="今日斷捨離"></section>
+
       <!-- 下半部：日間碎片動態時間軸 (A 模式) -->
       <section id="moments-section" class="moments-section" aria-label="日間碎片動態">
         <div class="section-header-row">
@@ -255,7 +258,71 @@
       <div id="search-results-list" class="search-results-list"></div>
     </section>
 
-    <!-- ==================== 分頁三：✨ AI 週／月回顧 ==================== -->
+    <!-- ==================== 分頁三：📦 斷捨離相簿 ==================== -->
+    <section id="view-declutter" class="tab-view" aria-label="斷捨離相簿">
+      <article class="card section-block">
+        <div class="card-header-row">
+          <div>
+            <h2 class="card-title">📦 斷捨離相簿</h2>
+            <p class="card-subtitle">溫柔記錄每一次放手，留下輕盈的空間與回憶</p>
+          </div>
+          <button id="btn-add-declutter" type="button" class="btn btn-primary btn-sm">＋ 新增斷捨離</button>
+        </div>
+
+        <div class="declutter-kpi-grid">
+          <div class="declutter-kpi-card">
+            <span class="declutter-kpi-label">累計斷捨離</span>
+            <strong id="stat-declutter-total" class="declutter-kpi-value">0 件</strong>
+          </div>
+          <div class="declutter-kpi-card">
+            <span class="declutter-kpi-label">本月斷捨離</span>
+            <strong id="stat-declutter-month" class="declutter-kpi-value">0 件</strong>
+          </div>
+          <div class="declutter-kpi-card is-recovered">
+            <span class="declutter-kpi-label">二手回血總額</span>
+            <strong id="stat-declutter-recovered" class="declutter-kpi-value">$0</strong>
+          </div>
+        </div>
+      </article>
+
+      <article class="card section-block">
+        <div class="search-input-wrap">
+          <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="11" cy="11" r="8"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+          </svg>
+          <input id="declutter-search-input" type="search" class="search-input" placeholder="搜尋物品名稱、道別想法或備註..." />
+          <button id="btn-clear-declutter-search" type="button" class="search-clear-btn hidden" aria-label="清除搜尋">✕</button>
+        </div>
+
+        <div id="declutter-category-pills" class="pill-scroll-row" style="margin-top:10px;">
+          <button type="button" class="pill-btn active" data-declutter-cat="all">全部</button>
+          <button type="button" class="pill-btn" data-declutter-cat="衣物">👕 衣物</button>
+          <button type="button" class="pill-btn" data-declutter-cat="書籍">📚 書籍</button>
+          <button type="button" class="pill-btn" data-declutter-cat="3C">💻 3C</button>
+          <button type="button" class="pill-btn" data-declutter-cat="紀念品">🎁 紀念品</button>
+          <button type="button" class="pill-btn" data-declutter-cat="生活雜物">🧺 生活雜物</button>
+          <button type="button" class="pill-btn" data-declutter-cat="其他">📦 其他</button>
+        </div>
+
+        <div class="declutter-subfilters">
+          <select id="declutter-disposal-filter" class="input-control input-sm" aria-label="篩選去向">
+            <option value="all">全部去向</option>
+            <option value="丟棄">丟棄</option>
+            <option value="捐贈">捐贈</option>
+            <option value="送人">送人</option>
+            <option value="二手賣出">二手賣出</option>
+          </select>
+          <select id="declutter-ym-filter" class="input-control input-sm" aria-label="篩選年份或月份">
+            <option value="all">全部時間</option>
+          </select>
+        </div>
+      </article>
+
+      <div id="declutter-grid" class="declutter-grid"></div>
+    </section>
+
+    <!-- ==================== 分頁四：✨ AI 週／月回顧 ==================== -->
     <section id="view-review" class="tab-view" aria-label="AI 週月回顧">
       <article class="card section-block">
         <div class="card-header-row">
@@ -429,7 +496,20 @@
           🎙️ 語音快記
         </button>
 
+        <button id="btn-quick-photo" type="button" class="quick-photo-btn" title="附上照片（拍照或從相簿選擇）">
+          📷 附圖
+        </button>
+        <input id="quick-photo-input" type="file" accept="image/*" class="hidden" />
+
         <span id="quick-dream-hint" class="quick-dream-hint hidden">將同步寫入總結卡夢境</span>
+      </div>
+
+      <div id="quick-photo-preview-bar" class="quick-photo-preview-bar hidden">
+        <div class="quick-photo-thumb-wrap">
+          <img id="quick-photo-thumb" class="quick-photo-thumb" alt="附圖預覽" />
+          <button id="btn-quick-photo-remove" type="button" class="quick-photo-remove-btn" aria-label="移除附圖">×</button>
+        </div>
+        <span id="quick-photo-meta" class="quick-photo-meta">已準備附圖</span>
       </div>
 
       <div class="quick-input-row">
@@ -444,7 +524,7 @@
     </div>
   </div>
 
-  <!-- 底部 4 大分頁導覽列 -->
+  <!-- 底部 5 大分頁導覽列 -->
   <nav class="bottom-nav" aria-label="主導覽列">
     <button type="button" class="nav-item active" data-tab="today">
       <span class="nav-emoji" aria-hidden="true">📖</span>
@@ -453,6 +533,10 @@
     <button type="button" class="nav-item" data-tab="calendar">
       <span class="nav-emoji" aria-hidden="true">📅</span>
       <span>月曆搜尋</span>
+    </button>
+    <button type="button" class="nav-item" data-tab="declutter">
+      <span class="nav-emoji" aria-hidden="true">📦</span>
+      <span>斷捨離</span>
     </button>
     <button type="button" class="nav-item" data-tab="review">
       <span class="nav-emoji" aria-hidden="true">✨</span>
@@ -485,8 +569,23 @@
         </div>
 
         <div class="form-group">
-          <label for="edit-moment-content">動態內容</label>
-          <textarea id="edit-moment-content" rows="4" class="input-control" required></textarea>
+          <label for="edit-moment-content">動態內容（有附圖時可留空）</label>
+          <textarea id="edit-moment-content" rows="4" class="input-control"></textarea>
+        </div>
+
+        <div class="form-group">
+          <label>附圖（選填）</label>
+          <div class="form-photo-box">
+            <div id="edit-moment-photo-wrap" class="form-photo-preview-wrap hidden">
+              <img id="edit-moment-photo-preview" class="form-photo-preview" referrerpolicy="no-referrer" alt="碎片附圖預覽" />
+              <button id="btn-edit-moment-photo-remove" type="button" class="btn btn-danger btn-xs form-photo-remove-btn">× 移除照片</button>
+            </div>
+            <div class="form-photo-actions">
+              <button id="btn-edit-moment-photo" type="button" class="btn btn-secondary btn-sm">📷 選擇／更換照片</button>
+              <span id="edit-moment-photo-meta" class="form-photo-meta"></span>
+              <input id="edit-moment-photo-input" type="file" accept="image/*" class="hidden" />
+            </div>
+          </div>
         </div>
 
         <div class="form-group">
@@ -507,6 +606,115 @@
           </div>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Modal：斷捨離詳情 -->
+  <div id="modal-declutter-detail" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-declutter-detail-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="modal-declutter-detail-title" class="modal-title">斷捨離紀念卡</h3>
+        <button type="button" class="modal-close" data-close-modal="modal-declutter-detail" aria-label="關閉">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="declutter-detail-body"></div>
+        <div class="form-footer-split" style="margin-top:16px;">
+          <button id="btn-delete-declutter-detail" type="button" class="btn btn-danger btn-sm">刪除紀錄</button>
+          <div class="form-footer-right">
+            <button type="button" class="btn btn-secondary btn-sm" data-close-modal="modal-declutter-detail">關閉</button>
+            <button id="btn-edit-declutter-detail" type="button" class="btn btn-primary btn-sm">編輯紀錄</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal：新增／編輯斷捨離 -->
+  <div id="modal-declutter-form" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-declutter-form-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="modal-declutter-form-title" class="modal-title">新增斷捨離紀錄</h3>
+        <button type="button" class="modal-close" data-close-modal="modal-declutter-form" aria-label="關閉">✕</button>
+      </div>
+      <form id="form-declutter" class="modal-body" autocomplete="off">
+        <input id="declutter-form-id" type="hidden" />
+
+        <div class="form-group">
+          <label>物品照片（選填，拍張照好好道別）</label>
+          <div id="declutter-photo-preview-box" class="form-photo-box">
+            <div id="declutter-photo-preview-wrap" class="form-photo-preview-wrap hidden">
+              <img id="declutter-photo-preview-img" class="form-photo-preview" referrerpolicy="no-referrer" alt="斷捨離照片預覽" />
+              <button id="btn-declutter-photo-remove" type="button" class="btn btn-danger btn-xs form-photo-remove-btn">× 移除照片</button>
+            </div>
+            <div class="form-photo-actions">
+              <button id="btn-declutter-photo-pick" type="button" class="btn btn-secondary btn-sm">📷 拍照／選擇相簿照片</button>
+              <span id="declutter-photo-meta" class="form-photo-meta"></span>
+              <input id="declutter-photo-input" type="file" accept="image/*" class="hidden" />
+            </div>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="declutter-item-name">物品名稱 *</label>
+          <input id="declutter-item-name" type="text" class="input-control" placeholder="例如：穿了五年的格紋襯衫、舊耳機..." required />
+        </div>
+
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label for="declutter-date">日期 *</label>
+            <input id="declutter-date" type="date" class="input-control" required />
+          </div>
+          <div class="form-group">
+            <label for="declutter-category">分類</label>
+            <select id="declutter-category" class="input-control">
+              <option value="衣物">衣物</option>
+              <option value="書籍">書籍</option>
+              <option value="3C">3C</option>
+              <option value="紀念品">紀念品</option>
+              <option value="生活雜物">生活雜物</option>
+              <option value="其他">其他</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label for="declutter-disposal">去向</label>
+            <select id="declutter-disposal" class="input-control">
+              <option value="丟棄">丟棄</option>
+              <option value="捐贈">捐贈</option>
+              <option value="送人">送人</option>
+              <option value="二手賣出">二手賣出</option>
+            </select>
+          </div>
+          <div id="declutter-recovered-wrap" class="form-group hidden">
+            <label for="declutter-recovered-amount">回血金額（元）</label>
+            <input id="declutter-recovered-amount" type="number" min="0" step="1" class="input-control" placeholder="0" value="0" />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="declutter-thought">道別想法／心得（選填）</label>
+          <textarea id="declutter-thought" rows="3" class="input-control" placeholder="謝謝你陪我走過這段日子，現在可以安心放手了..."></textarea>
+        </div>
+
+        <div class="form-footer-split" style="margin-top:14px;">
+          <button id="btn-delete-declutter-form" type="button" class="btn btn-danger btn-sm hidden">刪除紀錄</button>
+          <div class="form-footer-right">
+            <button type="button" class="btn btn-secondary btn-sm" data-close-modal="modal-declutter-form">取消</button>
+            <button id="btn-save-declutter-form" type="submit" class="btn btn-primary btn-sm">儲存紀錄</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Lightbox：全螢幕照片檢視 -->
+  <div id="modal-lightbox" class="lightbox-backdrop hidden" role="dialog" aria-modal="true" aria-label="照片放大檢視">
+    <button id="btn-lightbox-close" type="button" class="lightbox-close" aria-label="關閉檢視">✕</button>
+    <div class="lightbox-inner">
+      <img id="lightbox-img" class="lightbox-img" referrerpolicy="no-referrer" alt="照片檢視" />
+      <p id="lightbox-caption" class="lightbox-caption"></p>
     </div>
   </div>
 
